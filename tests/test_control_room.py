@@ -224,3 +224,100 @@ class ControlRoom(unittest.TestCase):
         self.assertEqual(len(self.state()['items']), 1)
         p.click('#toastBtn')
         self.assertIn('Pay power', p.inner_text('#focusCard'))
+
+    def add_workout(self, title):
+        p = self.page
+        p.fill('#tTitle', title)
+        p.click('#optBtn')
+        p.select_option('#tHabit', index=1)
+        self.assertIn('Gym', p.inner_text('#qaText'))
+        p.press('#tTitle', 'Enter')
+        self.assertEqual(p.input_value('#tHabit'), '')
+
+    def start_gym(self):
+        self.page.click('#clearEx')
+        self.page.fill('#tTitle', 'Gym 4x a week')
+        self.page.press('#tTitle', 'Enter')
+
+    def test_four_workouts_meet_weekly_target(self):
+        p = self.page
+        self.start_gym()
+        for day in range(1, 5):
+            p.clock.set_fixed_time(f'2026-07-0{day}T00:00:00Z')
+            p.reload()
+            self.add_workout(f'Workout {day} today weekly')
+            p.click('#taskList .check')
+            self.assertEqual(len(self.state()['items'][0]['log']), day)
+            self.assertEqual(p.evaluate('__cr.reviewData().total'), day)
+        p.reload()
+        self.assertEqual(p.evaluate('__cr.reviewData().reached'), 1)
+        self.assertEqual(self.state()['items'][1]['habitId'], self.state()['items'][0]['id'])
+        p.click('[data-tab=habits]')
+        self.assertIn('4 so far', p.inner_text('#habitList'))
+
+    def test_two_tasks_share_one_day_until_last_undo(self):
+        p = self.page
+        self.start_gym()
+        self.add_workout('Upper body weekly')
+        self.add_workout('Lower body weekly')
+        p.click('#taskList .star')
+        p.click('#focusCard .check')
+        p.click('[data-tab=week]')
+        p.click('#days .check')
+        p.reload()
+        self.assertEqual(self.state()['items'][0]['log'], {'2026-07-01': 1})
+        p.click('#focusCard .check')
+        self.assertEqual(self.state()['items'][0]['log'], {'2026-07-01': 1})
+        p.click('#taskList summary')
+        p.click('#taskList .done .check')
+        self.assertEqual(self.state()['items'][0]['log'], {})
+
+    def test_edit_link_and_preserve_manual_days(self):
+        p = self.page
+        self.start_gym()
+        p.fill('#tTitle', 'Training')
+        p.press('#tTitle', 'Enter')
+        p.click('#taskList .tbtn')
+        p.select_option('#e_habit', index=1)
+        p.click('#shForm [type=submit]')
+        p.click('#taskList .star')
+        p.click('[data-tab=habits]')
+        p.click('.dayb.today')
+        p.click('[data-tab=today]')
+        p.click('#focusCard .check')
+        p.click('#focusCard .check')
+        self.assertEqual(self.state()['items'][0]['log'], {'2026-07-01': 1})
+        p.click('[data-tab=habits]')
+        p.click('.dayb.today')
+        p.click('[data-tab=today]')
+        p.click('#focusCard .check')
+        self.assertEqual(self.state()['items'][0]['skip'], {})
+        p.click('#focusCard .tbtn')
+        p.select_option('#e_habit', '')
+        p.click('#shForm [type=submit]')
+        p.click('#focusCard .check')
+        self.assertEqual(self.state()['items'][0]['skip'], {'2026-07-01': 1})
+        self.assertEqual(self.state()['items'][0]['log'], {})
+
+    def test_linked_save_failure_and_backup_round_trip(self):
+        p = self.page
+        self.start_gym()
+        self.add_workout('Gym training weekly')
+        before = self.state()
+        p.evaluate("""() => {Storage.prototype.setItem = () => {throw Error('Full')}}""")
+        p.click('#taskList .check')
+        self.assertEqual(self.state(), before)
+        self.assertEqual(p.evaluate('__cr.items()'), before['items'])
+        p.reload()
+        p.click('#taskList .check')
+        snapshot = self.state()
+        p.click('[data-tab=more]')
+        p.fill('#impText', json.dumps(dict(app='control-room', version=2,
+                                            items=snapshot['items'], hist=snapshot['hist'])))
+        p.click('#impBtn')
+        p.click('#impBtn')
+        self.assertEqual(self.state()['items'], snapshot['items'])
+        p.click('[data-tab=today]')
+        p.click('#taskList summary')
+        p.click('#taskList .done .check')
+        self.assertEqual(self.state()['items'][0]['log'], {})

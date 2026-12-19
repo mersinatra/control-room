@@ -112,6 +112,7 @@ label.fl input,label.fl select{text-transform:none;letter-spacing:0;font:400 16p
 .meta{display:flex;flex-wrap:wrap;align-items:center;gap:5px 9px;font:400 12px/1.3 var(--f-body);color:var(--muted);margin-top:3px}
 .meta .a{display:inline-flex;align-items:center;gap:5px}
 .meta .a i{width:7px;height:7px;border-radius:50%;background:var(--c);display:inline-block}
+.meta .linked{color:var(--accent);overflow-wrap:anywhere}
 .meta .due.warn{color:var(--warn)}
 .tag{border:1px solid var(--line);border-radius:6px;padding:0 5px;font-size:10px;letter-spacing:.08em}
 .tag.pri{border-color:var(--warn);color:var(--warn)}
@@ -288,6 +289,9 @@ body.locked #lock{display:flex}
             <button class="btn ghost small" type="button" data-q="we">This weekend</button>
             <button class="btn ghost small" type="button" data-q="x">No date</button>
           </div>
+          <label class="fl full" id="habitLink">Linked habit
+            <select id="tHabit"></select>
+          </label>
           <p class="note full">Try “Call Mum tomorrow”, “Gym 3x a week” or “Netflix $19.99 monthly”. Tap the type to change it.</p>
         </div>
       </section>
@@ -548,6 +552,7 @@ var tab='today',filter='all';
 function uid(){return Math.random().toString(36).slice(2,9)+Date.now().toString(36).slice(-4)}
 function dmap(o){var r={};if(o&&typeof o==='object')Object.keys(o).forEach(function(k){if(DATE_RE.test(k)&&o[k])r[k]=1});return r}
 function domOf(x,due){var d=Math.round(+x.dom);return d>=1&&d<=31?d:(DATE_RE.test(due)?parse(due).getDate():0)}
+function habitId(value){return typeof value==='string'?value.slice(0,40):''}
 function cleanItem(x){
   if(!x||typeof x!=='object'||typeof x.title!=='string')return null;
   var title=x.title.slice(0,200).trim();if(!title)return null;
@@ -557,21 +562,33 @@ function cleanItem(x){
   if(x.kind==='task'){
     var rep=['daily','weekly','monthly'].indexOf(x.repeat)>=0?x.repeat:'';
     if(rep&&!due)due=today();
-    return {id:id,kind:'task',title:title,area:area,due:due,repeat:rep,pri:x.pri?1:0,dom:rep==='monthly'?domOf(x,due):0,done:!!x.done,
+    return {id:id,kind:'task',habitId:habitId(x.habitId),title:title,area:area,due:due,repeat:rep,pri:x.pri?1:0,dom:rep==='monthly'?domOf(x,due):0,done:!!x.done,
       doneAt:DATE_RE.test(x.doneAt)?x.doneAt:'',lastDone:DATE_RE.test(x.lastDone)?x.lastDone:'',prevDue:DATE_RE.test(x.prevDue)?x.prevDue:'',ex:x.ex?1:0};
   }
-  if(x.kind==='habit'){var tg=Math.round(+x.target);return {id:id,kind:'habit',title:title,area:area,target:tg>=1&&tg<=7?tg:7,log:dmap(x.log),skip:dmap(x.skip),ex:x.ex?1:0}}
+  if(x.kind==='habit'){
+    var tg=Math.round(+x.target),log=dmap(x.log),auto={};
+    Object.keys(log).forEach(function(d){
+      var prior=x.auto&&x.auto[d];
+      if(prior==='rest'||prior==='empty')auto[d]=prior;
+    });
+    return {id:id,kind:'habit',title:title,area:area,target:tg>=1&&tg<=7?tg:7,log:log,skip:dmap(x.skip),auto:auto,ex:x.ex?1:0};
+  }
   if(x.kind==='renewal'){var am=+x.amount;due=due||today();return {id:id,kind:'renewal',title:title,area:'money',due:due,dom:domOf(x,due),
     amount:am>0&&am<1e9?am:0,every:['month','quarter','year'].indexOf(x.every)>=0?x.every:'',paid:!!x.paid,
     lastPaid:DATE_RE.test(x.lastPaid)?x.lastPaid:'',ex:x.ex?1:0}}
   return null;
 }
 function cleanList(a){return (Array.isArray(a)?a:[]).map(cleanItem).filter(Boolean)}
+function completion(day,id,area,link){
+  var entry={d:day,id:id,a:area};
+  if(link)entry.habitId=link;
+  return entry;
+}
 function cleanHist(a){
   // Earlier versions could log the same repeating task several times in a day.
   var seen=new Set();
   return (Array.isArray(a)?a:[]).filter(function(h){return h&&DATE_RE.test(h.d)&&typeof h.id==='string'})
-    .map(function(h){return {d:h.d,id:h.id.slice(0,40),a:AREAS.some(function(z){return z.id===h.a})?h.a:'home'}})
+    .map(function(h){return completion(h.d,h.id.slice(0,40),AREAS.some(function(z){return z.id===h.a})?h.a:'home',habitId(h.habitId))})
     .filter(function(h){var key=h.d+h.id;if(seen.has(key))return false;seen.add(key);return true}).slice(-HIST_MAX);
 }
 // Stage the entire next snapshot. Only publish it in memory once the write succeeds.
@@ -602,10 +619,15 @@ function load(){
   }catch(e){}
   return false;
 }
-function commit(it,history){
+function commit(it,history,updatedHabit){
   if(!it)return false;
   var list=items.slice(),i=list.findIndex(function(x){return x.id===it.id});
   if(i<0)list.push(it);else list[i]=it;
+  if(updatedHabit){
+    var index=list.findIndex(function(x){return x.kind==='habit'&&x.id===updatedHabit.id});
+    if(index<0)return false;
+    list[index]=updatedHabit;
+  }
   if(!save({persisted:true,items:list,hist:history||hist}))return false;
   renderAll();return true;
 }
@@ -647,21 +669,43 @@ function taskStep(t){
   var n=nx(base);while(n<=today()&&guard++<2000)n=nx(n);
   return n;
 }
+// A completion keeps the original habit ID even if the task is relinked later.
+function linkedCheckIn(h,day,undo,history){
+  if(!h)return;
+  if(undo){
+    if(!h.auto[day]||history.some(function(entry){return entry.d===day&&entry.habitId===h.id}))return;
+  }else if(h.log[day])return;
+  var n=copyHabit(h);
+  if(undo){
+    delete n.log[day];
+    if(n.auto[day]==='rest')n.skip[day]=1;
+    delete n.auto[day];
+  }else{
+    n.auto[day]=n.skip[day]?'rest':'empty';
+    delete n.skip[day];n.log[day]=1;
+  }
+  return n;
+}
 function toggleTask(id,undo){
   var t=items.find(function(x){return x.id===id});if(!t)return;
   // The next occurrence can already be visible in Today and Week.
   if(undo ? !doneToday(t) : (t.done||doneToday(t)))return;
   t=Object.assign({},t);
   var day=today(),history=hist.filter(function(h){return h.id!==id||h.d!==day});
+  var entry=undo?hist.find(function(h){return h.id===id&&h.d===day}):t;
+  var habit=entry&&habitById.get(entry.habitId);
+  var updatedHabit=linkedCheckIn(habit,day,undo,history);
   if(undo){
     if(t.done){t.done=false;t.doneAt=''}
     else{t.due=t.prevDue||t.due;t.lastDone='';t.prevDue=''}
   }else{
-    history.push({d:day,id:t.id,a:t.area});
+    history.push(completion(day,t.id,t.area,habit&&habit.id));
     if(t.repeat){t.prevDue=t.due||'';t.lastDone=day;t.due=taskStep(t)}
     else{t.done=true;t.doneAt=day}
   }
-  commit(t,history.slice(-HIST_MAX));
+  if(commit(t,history.slice(-HIST_MAX),updatedHabit)&&updatedHabit&&!undo){
+    toast(short(updatedHabit.title)+' logged · '+weekCount(updatedHabit,weekStart(day)).n+' of '+updatedHabit.target+' this week');
+  }
 }
 function cmp(a,b){return (b.pri||0)-(a.pri||0)||(a.due||'9999').localeCompare(b.due||'9999')||a.title.localeCompare(b.title)}
 function focusIds(){
@@ -711,8 +755,12 @@ function streak(h){
   for(k=0;k<520;k++){if(weekCount(h,ws).eff>=h.target){n++;ws=addDays(ws,-7)}else break}
   return {n:n,unit:'week'};
 }
+function copyHabit(h){
+  return Object.assign({},h,{log:Object.assign({},h.log),skip:Object.assign({},h.skip),auto:Object.assign({},h.auto)});
+}
 function cycleDay(h,d){
-  var n=Object.assign({},h,{log:Object.assign({},h.log),skip:Object.assign({},h.skip)});
+  var n=copyHabit(h);
+  delete n.auto[d]; // A manual change takes precedence over task Undo.
   if(n.log[d]){delete n.log[d];n.skip[d]=1}
   else if(n.skip[d]){delete n.skip[d]}
   else n.log[d]=1;
@@ -724,7 +772,7 @@ function activity(days){
   var from=addDays(today(),-(days-1)),by={};
   AREAS.forEach(function(a){by[a.id]=0});
   hist.forEach(function(h){if(h.d>=from)by[h.a]=(by[h.a]||0)+1});
-  habits().forEach(function(h){Object.keys(h.log).forEach(function(d){if(d>=from&&d<=today())by[h.area]=(by[h.area]||0)+1})});
+  habits().forEach(function(h){Object.keys(h.log).forEach(function(d){if(d>=from&&d<=today()&&!h.auto[d])by[h.area]=(by[h.area]||0)+1})});
   return by;
 }
 function reviewData(){
@@ -835,11 +883,13 @@ function taskRow(t,o){
     c.innerHTML=CHECK;c.style.setProperty('--c',col(t.area));
     c.addEventListener('click',function(){toggleTask(t.id,isDone)});
   }
+  var linked=habitById.get(t.habitId);
   var meta=el('div',{class:'meta'},
     t.pri?el('span',{class:'tag pri',text:'!',title:'High priority','aria-label':'High priority'}):null,
     o.compact?null:areaDot(t.area),
     (t.due&&!isDone)?el('span',{class:'due'+(n<0?' warn':'')},(upcoming?'Next · ':'')+dueLabel(t.due)):null,
     t.repeat?el('span',{text:t.repeat}):null,
+    linked?el('span',{class:'linked',text:'Habit · '+short(linked.title),title:'Linked habit · '+linked.title}):null,
     t.ex?el('span',{class:'tag',text:'Example'}):null);
   var title=el('button',{class:'tbtn',type:'button',text:t.title,'aria-label':'Edit '+t.title});
   title.addEventListener('click',function(){openEditor(t)});
@@ -1028,7 +1078,20 @@ function renderMore(){
   $('#pinOff').classList.toggle('hidden',!settings.pin);
   $('#currency').value=settings.currency;
 }
-function renderAll(){renderHeader();renderWheel();renderFocus();renderToday();renderWeek();renderHabits();renderBills();renderMore()}
+var habitById=new Map();
+function habitOptions(){
+  return [['','No linked habit']].concat(habits().map(function(h){
+    return [h.id,h.title+' · '+h.target+'× a week'+(h.ex?' (example)':'')];
+  }));
+}
+function renderAll(){
+  habitById=new Map(habits().map(function(h){return [h.id,h]}));
+  var select=$('#tHabit'),selected=select.value;
+  select.replaceChildren();
+  habitOptions().forEach(function(o){select.append(new Option(o[1],o[0],false,o[0]===selected))});
+  renderHeader();renderWheel();renderFocus();renderToday();renderWeek();renderHabits();renderBills();renderMore();
+  previewQuick();
+}
 
 /* ---------- tabs ---------- */
 function goTab(name){
@@ -1064,6 +1127,8 @@ function openEditor(it){
       b.addEventListener('click',function(){$('#e_due').value=p[1]===null?'':addDays(today(),p[1])});q.append(b);
     });
     form.append(q);
+    form.append(fl('Linked habit',selectOf('e_habit',habitOptions(),it.habitId),true));
+    form.append(el('p',{class:'note full',text:habitById.size?'Checking off this task logs one habit day.':'Create a habit in Habits to link it here.'}));
     var pri=el('input',{type:'checkbox',id:'e_pri'});pri.checked=!!it.pri;
     form.append(el('label',{class:'full',style:'display:flex;gap:10px;align-items:center;min-height:44px'},pri,'High priority (!)'));
   }else if(it.kind==='habit'){
@@ -1084,6 +1149,7 @@ function openEditor(it){
     e.preventDefault();
     var n=Object.assign({},it);n.title=$('#e_title').value;
     if(it.kind==='task'){
+      n.habitId=$('#e_habit').value;
       n.area=$('#e_area').value;n.repeat=$('#e_repeat').value;n.due=$('#e_due').value;n.pri=$('#e_pri').checked?1:0;
       n.dom=n.due?parse(n.due).getDate():0;
     }else if(it.kind==='habit'){n.area=$('#e_area').value;n.target=+$('#e_target').value}
@@ -1102,7 +1168,7 @@ $('#hTarget').innerHTML='<option value="7">Every day</option>'+[6,5,4,3,2,1].map
 $('#tEvery').innerHTML=$('#bEvery').innerHTML;
 $('#tTarget').innerHTML=$('#hTarget').innerHTML;
 var touched={},typeOv=null,TYPES=['task','bill','habit'];
-var fields={due:$('#tDue'),area:$('#tArea'),repeat:$('#tRepeat'),amount:$('#tAmount'),every:$('#tEvery'),target:$('#tTarget')};
+var fields={habitId:$('#tHabit'),due:$('#tDue'),area:$('#tArea'),repeat:$('#tRepeat'),amount:$('#tAmount'),every:$('#tEvery'),target:$('#tTarget')};
 Object.keys(fields).forEach(function(key){
   function update(){touched[key]=true;previewQuick()}
   fields[key].addEventListener('input',update);
@@ -1128,7 +1194,8 @@ function quickDraft(){
   var q=parseQuick($('#tTitle').value.trim());
   q.type=typeOv||q.type;
   if(!q.due)q.due=addDays(today(),q.type==='bill'?30:0);
-  if(!q.area)q.area='home';
+  var linked=q.type==='task'&&habitById.get(fields.habitId.value);
+  if(!q.area)q.area=linked?linked.area:'home';
   if(!q.target)q.target=7;
   Object.keys(fields).forEach(function(key){
     if(touched[key])q[key]=fields[key].value;
@@ -1138,6 +1205,7 @@ function quickDraft(){
 }
 function previewQuick(){
   var q=quickDraft(),bill=q.type==='bill',habit=q.type==='habit';
+  $('#habitLink').classList.toggle('hidden',bill||habit||!habitById.size);
   fields.area.classList.toggle('hidden',bill);
   fields.repeat.classList.toggle('hidden',bill||habit);
   fields.every.classList.toggle('hidden',!bill);
@@ -1163,6 +1231,7 @@ function previewQuick(){
       bits.push(dueLabel(q.due|| (q.repeat?today():'')));
       if(q.repeat)bits.push(q.repeat);
       if(q.pri)bits.push('High priority');
+      if(habitById.has(q.habitId))bits.push('Habit · '+short(habitById.get(q.habitId).title));
     }
   }
   $('#qaText').textContent=[q.title].concat(bits).join(' · ');
@@ -1184,7 +1253,6 @@ $('#addForm').addEventListener('submit',function(e){
   toast((q.type==='bill'?'Added bill: ':q.type==='habit'?'Added habit: ':'Added: ')+short(q.title));
   $('#tTitle').value='';touched={};typeOv=null;showOptions(false);previewQuick();
 });
-previewQuick();
 $('#habitForm').addEventListener('submit',function(e){
   e.preventDefault();
   var title=$('#hTitle').value.trim();if(!title)return;
@@ -1202,7 +1270,7 @@ $('#clearEx').addEventListener('click',function(){
   var ids={};items.forEach(function(i){if(i.ex)ids[i.id]=1});
   if(save({items:items.filter(function(i){return !i.ex}),hist:hist.filter(function(h){return !ids[h.id]}),persisted:true}))renderAll();
 });
-$('#currency').addEventListener('change',function(){save({settings:{currency:this.value}});renderAll();previewQuick()});
+$('#currency').addEventListener('change',function(){save({settings:{currency:this.value}});renderAll()});
 
 /* ---------- files: share/download ---------- */
 function saveFile(name,mime,text){
@@ -1272,7 +1340,7 @@ function doImport(txt){
       note.textContent='Restore failed. Your data is unchanged. Check device storage and try again.';
       return;
     }
-    renderAll();previewQuick();$('#impText').value='';note.textContent='Restored '+list.length+(list.length===1?' item.':' items.');toast('Backup restored');
+    renderAll();$('#impText').value='';note.textContent='Restored '+list.length+(list.length===1?' item.':' items.');toast('Backup restored');
   }catch(e){note.textContent='That does not look like a Control Room backup.';impArmed=null}
 }
 $('#impBtn').addEventListener('click',function(){var t=$('#impText').value.trim();if(t)doImport(t)});
@@ -1342,7 +1410,7 @@ $('#pinForm').addEventListener('submit',async function(e){
 $('#pinOff').addEventListener('click',function(){if(save({settings:{pin:null}})){renderMore();toast('PIN turned off')}});
 document.addEventListener('visibilitychange',function(){
   if(document.hidden)hiddenAt=Date.now();
-  else{if(hiddenAt&&Date.now()-hiddenAt>60000)lock();renderAll();previewQuick()}
+  else{if(hiddenAt&&Date.now()-hiddenAt>60000)lock();renderAll()}
 });
 
 /* ---------- boot ---------- */
