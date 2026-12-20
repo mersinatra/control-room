@@ -51,7 +51,7 @@ python -m playwright install chromium
 python -m unittest discover -s tests -v
 ```
 
-Set `CHROMIUM_PATH` to a specific browser binary or to an empty string to use Playwright’s download.
+Set `CHROMIUM_PATH` to a specific browser binary or to an empty string to use Playwright’s download. GitHub Actions runs this suite on pull requests and pushes to `main`.
 
 ## Development
 
