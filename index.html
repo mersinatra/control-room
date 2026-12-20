@@ -158,7 +158,29 @@ details.plain>summary{cursor:pointer;margin:0 2px 6px;font:500 11px var(--f-mono
 .count .sm{font:500 10px var(--f-mono);letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
 .count.warn{border-color:var(--warn)}.count.warn .big{color:var(--warn)}
 .count.soon{border-color:var(--soon)}.count.soon .big{color:var(--soon)}
-.bill .acts{grid-column:2;display:flex;gap:6px;flex-wrap:wrap}
+.fund{grid-column:1/-1;display:grid;gap:9px;border-block:1px solid var(--line);padding:13px 0;font-size:14px;min-width:0}
+.fund .amounts,.fund .line{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;overflow-wrap:anywhere}
+.fund strong{color:var(--accent);font-weight:600}
+.fund progress{display:block;width:100%;height:6px;accent-color:var(--accent);border:0;border-radius:8px;overflow:hidden;background:var(--line)}
+.fund progress::-webkit-progress-bar{background:var(--line)}
+.fund progress::-webkit-progress-value{background:var(--accent)}
+.fund summary{cursor:pointer;color:var(--text);font-weight:600}
+.fund .line{font-variant-numeric:tabular-nums;padding:5px 0}
+.fund .quick{margin-top:2px}
+.fund details .note{margin:10px 0 4px}
+.note.gap{color:var(--soon);font-weight:600}
+.weekly{display:grid;gap:6px;padding:16px;background:linear-gradient(120deg,#163532,#14252d);border:1px solid #2b514f;border-radius:15px}
+.weekly .total{color:var(--accent);font-size:clamp(32px,9vw,40px);font-variant-numeric:tabular-nums}
+.weekly h3{font:600 14px var(--f-body);margin:0}
+.weekly .note{color:#bfd2d3}
+.weekly .gap{color:var(--soon)}
+.weekly summary,.forecast summary{cursor:pointer;font-size:14px;font-weight:600;padding:8px 0}
+.weekly summary{margin-top:4px;border-top:1px solid #31504f;padding-bottom:2px}
+.weekly .line{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding-top:8px;font-size:14px;overflow-wrap:anywhere}
+.forecast{border-bottom:1px solid var(--line);padding-bottom:4px}
+.forecast .total{font-size:25px}
+.forecast .stats{margin:10px 0}
+.bill .acts{grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap}
 .money{font:500 13px var(--f-mono);color:var(--text)}
 .total{font:750 34px/1.2 var(--f-display);letter-spacing:-.02em;overflow-wrap:anywhere}
 
@@ -227,7 +249,7 @@ body.locked #lock{display:flex}
 </style>
 </head>
 <body>
-<div class="app">
+<main class="app">
   <header>
     <div>
       <p class="date" id="date"></p>
@@ -239,7 +261,7 @@ body.locked #lock{display:flex}
   </header>
 
   <!-- TODAY -->
-  <main id="v-today" class="view on stack" role="tabpanel">
+  <section id="v-today" class="view on stack" role="tabpanel" aria-labelledby="t-today">
     <div class="today-column">
       <section class="card hero" aria-label="Balance across life areas">
         <div class="hero-top">
@@ -289,6 +311,10 @@ body.locked #lock{display:flex}
             <button class="btn ghost small" type="button" data-q="we">This weekend</button>
             <button class="btn ghost small" type="button" data-q="x">No date</button>
           </div>
+          <label class="fl full" id="billLink">Linked bill
+            <select id="tBill"></select>
+          </label>
+          <p id="transferPreview" class="note full hidden"></p>
           <label class="fl full" id="habitLink">Linked habit
             <select id="tHabit"></select>
           </label>
@@ -298,16 +324,16 @@ body.locked #lock{display:flex}
 
       <div id="taskList"></div>
     </div>
-  </main>
+  </section>
 
   <!-- WEEK -->
-  <main id="v-week" class="view stack" role="tabpanel">
+  <section id="v-week" class="view stack" role="tabpanel" aria-labelledby="t-week">
     <section class="card stack" id="review" aria-label="Your week"></section>
     <div class="days" id="days"></div>
-  </main>
+  </section>
 
   <!-- HABITS -->
-  <main id="v-habits" class="view stack" role="tabpanel">
+  <section id="v-habits" class="view stack" role="tabpanel" aria-labelledby="t-habits">
     <section class="card stack">
       <h2>Habits</h2>
       <form class="add" id="habitForm">
@@ -319,17 +345,28 @@ body.locked #lock{display:flex}
       <p class="note">Tap a day once to log it, twice to mark a rest day that keeps your streak alive, three times to clear it.</p>
     </section>
     <div class="stack" id="habitList"></div>
-  </main>
+  </section>
 
   <!-- BILLS -->
-  <main id="v-bills" class="view stack" role="tabpanel">
+  <section id="v-bills" class="view stack" role="tabpanel" aria-labelledby="t-bills">
     <section class="card stack">
       <h2>Bills and renewals</h2>
-      <div>
+      <div class="weekly">
+        <h3 id="weeklyLabel">Set aside each week</h3>
+        <div class="total" id="weeklyTotal" aria-labelledby="weeklyLabel">0</div>
+        <p class="note" id="weeklyNote"></p>
+        <p class="note gap" id="weeklyGap" hidden></p>
+        <details id="weeklyDetails">
+          <summary>Weekly breakdown</summary>
+          <div id="weeklySplit"></div>
+        </details>
+      </div>
+      <details class="forecast">
+        <summary>Upcoming costs and averages</summary>
         <div class="total" id="billTotal">0</div>
         <p class="note" id="billTotalNote"></p>
-      </div>
-      <div class="stats" id="billRanges"></div>
+        <div class="stats" id="billRanges"></div>
+      </details>
       <form class="add" id="billForm">
         <input class="full" type="text" id="bTitle" aria-label="Bill or renewal" placeholder="Bill name, e.g. insurance" autocomplete="off" required>
         <input type="number" id="bAmount" inputmode="decimal" min="0" step="0.01" placeholder="Amount" aria-label="Amount">
@@ -344,10 +381,10 @@ body.locked #lock{display:flex}
       </form>
     </section>
     <div id="billList" class="stack"></div>
-  </main>
+  </section>
 
   <!-- MORE -->
-  <main id="v-more" class="view stack" role="tabpanel">
+  <section id="v-more" class="view stack" role="tabpanel" aria-labelledby="t-more">
     <section class="card stack">
       <h2>Calendar alerts</h2>
       <p class="note">Sends every dated task and renewal to your calendar as an all-day event with reminders, so your phone does the nagging. Repeats carry over.</p>
@@ -389,25 +426,25 @@ body.locked #lock{display:flex}
       </select>
       <button class="btn danger" id="wipe" type="button">Erase all data</button>
     </section>
-  </main>
-</div>
+  </section>
+</main>
 
 <nav class="tabs" aria-label="Sections"><div class="wrap">
   <div class="brand"><img src="icon-192.png" alt="">Control Room</div>
   <div class="in" role="tablist" aria-label="Sections">
-    <button role="tab" data-tab="today" aria-controls="v-today" aria-selected="true">
+    <button role="tab" id="t-today" data-tab="today" aria-controls="v-today" aria-selected="true" tabindex="0">
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>Today
     </button>
-    <button role="tab" data-tab="week" aria-controls="v-week" aria-selected="false">
+    <button role="tab" id="t-week" data-tab="week" aria-controls="v-week" aria-selected="false" tabindex="-1">
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7.5 3v4m9-4v4M3 10h18M8 14h1m3 0h1m3 0h.2M8 17h1m3 0h1"/></svg>Week
     </button>
-    <button role="tab" data-tab="habits" aria-controls="v-habits" aria-selected="false">
+    <button role="tab" id="t-habits" data-tab="habits" aria-controls="v-habits" aria-selected="false" tabindex="-1">
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 0 1 15-5l2 2m0-5v5h-5m6 5a9 9 0 0 1-15 5l-2-2m0 5v-5h5"/></svg>Habits
     </button>
-    <button role="tab" data-tab="bills" aria-controls="v-bills" aria-selected="false">
+    <button role="tab" id="t-bills" data-tab="bills" aria-controls="v-bills" aria-selected="false" tabindex="-1">
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18l-3.5-2-3.5 2-3.5-2L5 21zM9 8h6m-6 4h4"/></svg>Bills
     </button>
-    <button role="tab" data-tab="more" aria-controls="v-more" aria-selected="false">
+    <button role="tab" id="t-more" data-tab="more" aria-controls="v-more" aria-selected="false" tabindex="-1">
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.25"/><circle cx="12" cy="12" r="1.25"/><circle cx="19" cy="12" r="1.25"/></svg>More
     </button>
   </div>
@@ -417,7 +454,7 @@ body.locked #lock{display:flex}
 
 <div id="sheet" class="sheet hidden"><div class="panel" role="dialog" aria-modal="true" aria-labelledby="shTitle"><h2 id="shTitle">Edit</h2><form id="shForm" class="add"></form></div></div>
 
-<div id="lock" role="dialog" aria-label="Locked">
+<div id="lock" role="dialog" aria-modal="true" aria-label="Locked">
   <h2>Control Room</h2>
   <div class="dots" id="lockDots"><i></i><i></i><i></i><i></i></div>
   <p id="lockMsg" aria-live="polite"></p>
@@ -552,7 +589,7 @@ var tab='today',filter='all';
 function uid(){return Math.random().toString(36).slice(2,9)+Date.now().toString(36).slice(-4)}
 function dmap(o){var r={};if(o&&typeof o==='object')Object.keys(o).forEach(function(k){if(DATE_RE.test(k)&&o[k])r[k]=1});return r}
 function domOf(x,due){var d=Math.round(+x.dom);return d>=1&&d<=31?d:(DATE_RE.test(due)?parse(due).getDate():0)}
-function habitId(value){return typeof value==='string'?value.slice(0,40):''}
+function linkId(value){return typeof value==='string'?value.slice(0,40):''}
 function cleanItem(x){
   if(!x||typeof x!=='object'||typeof x.title!=='string')return null;
   var title=x.title.slice(0,200).trim();if(!title)return null;
@@ -562,7 +599,7 @@ function cleanItem(x){
   if(x.kind==='task'){
     var rep=['daily','weekly','monthly'].indexOf(x.repeat)>=0?x.repeat:'';
     if(rep&&!due)due=today();
-    return {id:id,kind:'task',habitId:habitId(x.habitId),title:title,area:area,due:due,repeat:rep,pri:x.pri?1:0,dom:rep==='monthly'?domOf(x,due):0,done:!!x.done,
+    return {id:id,kind:'task',habitId:linkId(x.habitId),billId:linkId(x.billId),title:title,area:area,due:due,repeat:rep,pri:x.pri?1:0,dom:rep==='monthly'?domOf(x,due):0,done:!!x.done,
       doneAt:DATE_RE.test(x.doneAt)?x.doneAt:'',lastDone:DATE_RE.test(x.lastDone)?x.lastDone:'',prevDue:DATE_RE.test(x.prevDue)?x.prevDue:'',ex:x.ex?1:0};
   }
   if(x.kind==='habit'){
@@ -573,22 +610,45 @@ function cleanItem(x){
     });
     return {id:id,kind:'habit',title:title,area:area,target:tg>=1&&tg<=7?tg:7,log:log,skip:dmap(x.skip),auto:auto,ex:x.ex?1:0};
   }
-  if(x.kind==='renewal'){var am=+x.amount;due=due||today();return {id:id,kind:'renewal',title:title,area:'money',due:due,dom:domOf(x,due),
-    amount:am>0&&am<1e9?am:0,every:['month','quarter','year'].indexOf(x.every)>=0?x.every:'',paid:!!x.paid,
-    lastPaid:DATE_RE.test(x.lastPaid)?x.lastPaid:'',ex:x.ex?1:0}}
+  if(x.kind==='renewal'){
+    var am=+x.amount;
+    due=due||today();
+    var bill={id:id,kind:'renewal',title:title,area:'money',due:due,dom:domOf(x,due),
+      amount:am>0&&am<1e9?cents(am)/100:0,transfers:cleanTransfers(x.transfers),
+      every:['month','quarter','year'].includes(x.every)?x.every:'',paid:!!x.paid,
+      lastPaid:DATE_RE.test(x.lastPaid)?x.lastPaid:'',ex:x.ex?1:0,
+      carry:Number.isSafeInteger(x.carry)&&x.carry>0?x.carry:0,
+      previousTransfer:DATE_RE.test(x.previousTransfer)?x.previousTransfer:''};
+    if(!bill.every)bill.weeklyCents=Number.isSafeInteger(x.weeklyCents)&&x.weeklyCents>0
+      ?x.weeklyCents:oneOffRate(bill,today());
+    return bill;
+  }
   return null;
 }
-function cleanList(a){return (Array.isArray(a)?a:[]).map(cleanItem).filter(Boolean)}
-function completion(day,id,area,link){
+function cleanList(a){
+  var list=(Array.isArray(a)?a:[]).map(cleanItem).filter(Boolean);
+  var bills=new Map(list.filter(i=>i.kind==='renewal').map(r=>[r.id,r]));
+  // Migrate monthly transfer reminders from the planner preview without changing other tasks.
+  list.forEach(function(t){
+    if(t.kind!=='task'||!bills.has(t.billId))return;
+    if(t.repeat!=='weekly'&&t.lastDone&&t.lastDone<t.due){
+      t.due=addDays(t.lastDone,7);
+    }
+    t.repeat='weekly';t.dom=0;t.due=t.due||today();
+  });
+  return list;
+}
+function completion(day,id,area,link,billId){
   var entry={d:day,id:id,a:area};
   if(link)entry.habitId=link;
+  if(billId)entry.billId=billId;
   return entry;
 }
 function cleanHist(a){
   // Earlier versions could log the same repeating task several times in a day.
   var seen=new Set();
   return (Array.isArray(a)?a:[]).filter(function(h){return h&&DATE_RE.test(h.d)&&typeof h.id==='string'})
-    .map(function(h){return completion(h.d,h.id.slice(0,40),AREAS.some(function(z){return z.id===h.a})?h.a:'home',habitId(h.habitId))})
+    .map(function(h){return completion(h.d,h.id.slice(0,40),AREAS.some(function(z){return z.id===h.a})?h.a:'home',linkId(h.habitId),linkId(h.billId))})
     .filter(function(h){var key=h.d+h.id;if(seen.has(key))return false;seen.add(key);return true}).slice(-HIST_MAX);
 }
 // Stage the entire next snapshot. Only publish it in memory once the write succeeds.
@@ -619,14 +679,15 @@ function load(){
   }catch(e){}
   return false;
 }
-function commit(it,history,updatedHabit){
+function commit(it,history,...relatedItems){
   if(!it)return false;
   var list=items.slice(),i=list.findIndex(function(x){return x.id===it.id});
   if(i<0)list.push(it);else list[i]=it;
-  if(updatedHabit){
-    var index=list.findIndex(function(x){return x.kind==='habit'&&x.id===updatedHabit.id});
+  for(var related of relatedItems){
+    if(!related)continue;
+    var index=list.findIndex(function(x){return x.kind===related.kind&&x.id===related.id});
     if(index<0)return false;
-    list[index]=updatedHabit;
+    list[index]=related;
   }
   if(!save({persisted:true,items:list,hist:history||hist}))return false;
   renderAll();return true;
@@ -661,7 +722,10 @@ function tasks(){return items.filter(function(i){return i.kind==='task'})}
 function habits(){return items.filter(function(i){return i.kind==='habit'})}
 function renewals(){return items.filter(function(i){return i.kind==='renewal'})}
 function doneToday(i){var t=today();return i.doneAt===t||i.lastDone===t}
-function isOpen(i){return !i.done}
+function isOpen(i){
+  var bill=billById.get(i.billId);
+  return !i.done&&(!bill||canFund(bill));
+}
 /* Next occurrence follows the original schedule, so finishing late never shifts it. */
 function taskStep(t){
   var base=t.due||today(),guard=0;
@@ -686,31 +750,52 @@ function linkedCheckIn(h,day,undo,history){
   }
   return n;
 }
-function toggleTask(id,undo){
+function toggleTask(id,undo,recorded){
   var t=items.find(function(x){return x.id===id});if(!t)return;
   // The next occurrence can already be visible in Today and Week.
   if(undo ? !doneToday(t) : (t.done||doneToday(t)))return;
   t=Object.assign({},t);
   var day=today(),history=hist.filter(function(h){return h.id!==id||h.d!==day});
+  // Undo uses the original transfer, even if the task has since been relinked.
   var entry=undo?hist.find(function(h){return h.id===id&&h.d===day}):t;
+  var bill=entry&&billById.get(entry.billId);
+  function matches(x){return x.taskId===id&&x.day===day}
+  var updatedBill;
+  if(bill){
+    if(undo){
+      if(bill.paid||!bill.transfers.some(matches)){
+        toast('This transfer belongs to a paid bill.');return;
+      }
+      updatedBill=Object.assign({},bill,{transfers:bill.transfers.filter(function(x){return !matches(x)})});
+    }else{
+      if(!canFund(bill))return;
+      if(recorded==null){openTransfer(bill,t);return}
+      if(!Number.isSafeInteger(recorded)||recorded<1||recorded>transferLimit(bill))return;
+      updatedBill=Object.assign({},bill,{transfers:bill.transfers.concat({taskId:id,day:day,cents:recorded})});
+    }
+  }
   var habit=entry&&habitById.get(entry.habitId);
   var updatedHabit=linkedCheckIn(habit,day,undo,history);
   if(undo){
     if(t.done){t.done=false;t.doneAt=''}
     else{t.due=t.prevDue||t.due;t.lastDone='';t.prevDue=''}
   }else{
-    history.push(completion(day,t.id,t.area,habit&&habit.id));
+    history.push(completion(day,t.id,t.area,habit&&habit.id,bill&&bill.id));
     if(t.repeat){t.prevDue=t.due||'';t.lastDone=day;t.due=taskStep(t)}
     else{t.done=true;t.doneAt=day}
   }
-  if(commit(t,history.slice(-HIST_MAX),updatedHabit)&&updatedHabit&&!undo){
+  if(!commit(t,history.slice(-HIST_MAX),updatedHabit,updatedBill))return;
+  if(updatedBill){
+    if(!undo)closeSheet();
+    toast((undo?'Transfer removed':cash(recorded)+' set aside')+' · '+balanceLabel(updatedBill));
+  }else if(updatedHabit&&!undo){
     toast(short(updatedHabit.title)+' logged · '+weekCount(updatedHabit,weekStart(day)).n+' of '+updatedHabit.target+' this week');
   }
 }
 function cmp(a,b){return (b.pri||0)-(a.pri||0)||(a.due||'9999').localeCompare(b.due||'9999')||a.title.localeCompare(b.title)}
 function focusIds(){
   if(focus.d!==today())return [];
-  return focus.ids.filter(function(id){return items.some(function(i){return i.id===id&&i.kind==='task'})});
+  return focus.ids.filter(function(id){return items.some(function(i){return i.id===id&&i.kind==='task'&&(isOpen(i)||doneToday(i))})});
 }
 function toggleFocus(id){
   var ids=focusIds().slice(),i=ids.indexOf(id);
@@ -726,14 +811,97 @@ function money(n){
   try{return new Intl.NumberFormat(undefined,{style:'currency',currency:settings.currency}).format(n)}
   catch(e){return settings.currency+' '+n.toFixed(2)}
 }
+// Each open bill has a single schedule. Store transfers in integer cents for this cycle.
+var billById=new Map(),taskByBill=new Map();
+function cents(n){return Math.round(Number(n)*100)}
+function cash(n){return money(n/100)}
+function cleanTransfers(list){
+  if(!Array.isArray(list))return [];
+  return list.filter(function(x){
+    return x&&typeof x.day==='string'&&DATE_RE.test(x.day)&&Number.isSafeInteger(x.cents)&&x.cents>0&&x.cents<1e11;
+  }).map(function(x){return {taskId:linkId(x.taskId),day:x.day,cents:x.cents}});
+}
+function saved(r){return r.transfers.reduce((sum,x)=>sum+x.cents,r.carry)}
+function remaining(r){return Math.max(0,cents(r.amount)-saved(r))}
+function surplus(r){return Math.max(0,saved(r)-cents(r.amount))}
+function balanceLabel(r){
+  return surplus(r)?cash(surplus(r))+' extra':remaining(r)?cash(remaining(r))+' left':'Fully funded';
+}
+function canFund(r){return !r.paid&&r.amount>0&&(!!r.every||remaining(r)>0)}
+function transferLimit(r){return r.every?99999999999:remaining(r)}
+function lastTransfer(r){
+  return r.transfers.reduce((latest,x)=>x.day>latest?x.day:latest,r.previousTransfer);
+}
+// One-offs have no annual price. Freeze the original rate and cap the final transfer.
+function oneOffRate(r,start){
+  var slots=Math.max(1,Math.ceil((diff(r.due)-diff(start))/7));
+  return Math.ceil(remaining(r)/slots);
+}
+// A newly chosen payday sets the initial one-off amount. Missed dates never raise it.
+function withPayday(r,task){
+  if(!r||r.every||r.transfers.length||!task.due)return r;
+  var existing=taskByBill.get(r.id);
+  if(existing&&existing.due===task.due)return r;
+  return Object.assign({},r,{weeklyCents:oneOffRate(r,task.due<today()?today():task.due)});
+}
+function weeklyRate(r){
+  if(!r.every)return Math.min(r.weeklyCents,remaining(r));
+  var perYear=12/EVERY_MONTHS[r.every];
+  return Math.ceil(cents(r.amount)*perYear/52);
+}
+function transferPlan(r,task){
+  var day=today(),last=lastTransfer(r),rate=weeklyRate(r);
+  var start=task&&task.due||(last?addDays(last,7):day);
+  var first=start<day?day:start;
+  var next=taskStep({due:start,repeat:'weekly'});
+  // Only count scheduled transfers before the due date. A late check-in keeps the next payday.
+  var count=first>=r.due?0:1+Math.max(0,Math.ceil((diff(r.due)-diff(next))/7));
+  if(!r.every&&rate)count=Math.min(count,Math.ceil(remaining(r)/rate));
+  var immediate=!r.every&&!count;
+  if(immediate)rate=remaining(r);
+  var shortfall=Math.max(0,remaining(r)-count*rate);
+  function at(i){
+    var amount=r.every?rate:Math.min(rate,Math.max(0,remaining(r)-i*rate));
+    return {date:i===0?first:addDays(next,7*(i-1)),cents:amount};
+  }
+  return {count:count,at:at,first:at(0),shortfall:shortfall,immediate:immediate};
+}
+function openTransfer(r,t){
+  var form=$('#shForm'),plan=transferPlan(r,t),left=cents(r.amount)-saved(r);
+  form.textContent='';$('#shTitle').textContent='Set aside for '+r.title;
+  var amount=el('input',{type:'number',id:'transferAmount',min:'0.01',max:(transferLimit(r)/100).toFixed(2),
+    step:'0.01',inputmode:'decimal',required:true,value:(plan.first.cents/100).toFixed(2)});
+  var note=el('p',{class:'note full','aria-live':'polite'});
+  function showBalance(){
+    var rest=left-cents(amount.value);
+    if(!amount.validity.valid){note.textContent='Enter an amount from '+cash(1)+' to '+cash(transferLimit(r))+'.';return}
+    note.textContent=rest<0?cash(-rest)+' will carry forward':rest===0?'Fully funded':cash(rest)+' left to set aside';
+  }
+  amount.addEventListener('input',showBalance);showBalance();
+  var cancel=el('button',{type:'button',class:'btn ghost',text:'Cancel'});
+  cancel.addEventListener('click',closeSheet);
+  form.append(el('p',{class:'note full',text:cash(saved(r))+' saved of '+money(r.amount)+' · Due '+longDate(r.due)}),
+    fl('Amount transferred',amount,true),note,
+    el('p',{class:'note full',text:'Record money you already moved. This checks off the task and does not move money or mark the bill paid.'}),
+    cancel,el('button',{class:'btn',type:'submit',text:'Record transfer'}));
+  form.onsubmit=function(e){e.preventDefault();toggleTask(t.id,false,cents(amount.value))};
+  showSheet(amount);
+}
 function markPaid(id){
-  var r=items.find(function(x){return x.id===id});if(!r)return;r=Object.assign({},r);
+  var previous=billById.get(id);
+  if(!previous||previous.paid)return;
+  var r=Object.assign({},previous);
   if(r.every){
     var k=EVERY_MONTHS[r.every],n=addMonthsDom(r.due,k,r.dom),g=0;
     while(n<today()&&g++<500)n=addMonthsDom(n,k,r.dom);
-    r.lastPaid=today();r.due=n;
+    r.carry=surplus(previous);
+    r.previousTransfer=lastTransfer(previous);
+    r.lastPaid=today();r.due=n;r.transfers=[];
   }else{r.paid=true;r.lastPaid=today()}
-  if(commit(r))toast(r.every?'Paid. Next due '+longDate(r.due):'Marked paid');
+  if(!commit(r))return;
+  if(r.every){
+    toast('Paid. Next due '+longDate(r.due),'Undo',function(){if(billById.get(id)===r)commit(previous)});
+  }else toast('Marked paid');
 }
 function unpay(id){var r=items.find(function(x){return x.id===id});if(!r)return;commit(Object.assign({},r,{paid:false}))}
 
@@ -881,17 +1049,26 @@ function taskRow(t,o){
   }else{
     c=el('button',{class:'check',type:'button','aria-label':(isDone?'Mark not done: ':'Mark done: ')+t.title});
     c.innerHTML=CHECK;c.style.setProperty('--c',col(t.area));
+    c.dataset.focus='check-'+t.id;
     c.addEventListener('click',function(){toggleTask(t.id,isDone)});
   }
-  var linked=habitById.get(t.habitId);
+  var linked=habitById.get(t.habitId),bill=billById.get(t.billId);
+  var transferText='';
+  if(bill){
+    var logged=bill.transfers.find(function(x){return x.taskId===t.id&&x.day===today()});
+    transferText=short(bill.title)+' · '+(isDone?(logged?cash(logged.cents)+' saved':'Transfer task'):
+      cash(transferPlan(bill,t).first.cents)+' next')+' · '+balanceLabel(bill);
+  }
   var meta=el('div',{class:'meta'},
     t.pri?el('span',{class:'tag pri',text:'!',title:'High priority','aria-label':'High priority'}):null,
     o.compact?null:areaDot(t.area),
     (t.due&&!isDone)?el('span',{class:'due'+(n<0?' warn':'')},(upcoming?'Next · ':'')+dueLabel(t.due)):null,
     t.repeat?el('span',{text:t.repeat}):null,
+    transferText?el('span',{class:'linked',text:transferText}):null,
     linked?el('span',{class:'linked',text:'Habit · '+short(linked.title),title:'Linked habit · '+linked.title}):null,
     t.ex?el('span',{class:'tag',text:'Example'}):null);
   var title=el('button',{class:'tbtn',type:'button',text:t.title,'aria-label':'Edit '+t.title});
+  title.dataset.focus='task-'+t.id;
   title.addEventListener('click',function(){openEditor(t)});
   row.append(c,el('div',{class:'t'},title,meta));
   if(!isDone&&!upcoming&&!o.noStar)row.append(focusButton(t,pinned));
@@ -903,7 +1080,7 @@ function billMini(r){
   title.addEventListener('click',function(){goTab('bills')});
   return el('div',{class:'row',style:'grid-template-columns:1fr;padding-inline:16px'},
     el('div',{class:'t'},title,
-      el('div',{class:'meta'},el('span',{class:'tag',text:'BILL'}),el('span',{class:'due'+(n<0?' warn':'')},dueLabel(r.due)),r.amount?el('span',{text:money(r.amount)}):null)));
+      el('div',{class:'meta'},el('span',{class:'tag',text:'BILL'}),el('span',{class:'due'+(n<0?' warn':'')},dueLabel(r.due)),r.amount?el('span',{text:money(r.amount)+' · '+balanceLabel(r)}):null)));
 }
 function section(title,list,warn,opts,asDone){
   var f=el('div',{});
@@ -1025,25 +1202,129 @@ function renderHabits(){
       })(addDays(today(),-i));
     }
     var ed=el('button',{class:'btn ghost small',type:'button',text:'Edit',style:'align-self:flex-start'});
+    ed.dataset.focus='habit-'+h.id;
     ed.addEventListener('click',function(){openEditor(h)});
     card.append(top,wk,ed);host.append(card);
   });
 }
+function billOptions(task){
+  var choices=renewals().filter(function(r){
+    return !r.paid&&r.amount&&(!taskByBill.has(r.id)||taskByBill.get(r.id)===task);
+  }).sort(cmp);
+  return [['','No linked bill']].concat(choices.map(function(r){
+    return [r.id,r.title+' · '+balanceLabel(r)+(r.ex?' (example)':'')];
+  }));
+}
+function transferHint(bill,task){
+  if(!canFund(bill))return 'Fully funded.';
+  var plan=transferPlan(withPayday(bill,task),task);
+  if(plan.immediate)return cash(plan.first.cents)+' needed in full by '+longDate(bill.due)+'.';
+  return cash(plan.first.cents)+' weekly from '+dueLabel(plan.first.date)+'. '+
+    (plan.shortfall?cash(plan.shortfall)+' extra needed by '+longDate(bill.due)+'.':'Due '+longDate(bill.due)+'.');
+}
+function renderFunding(r){
+  var panel=el('div',{class:'fund'});
+  if(!r.amount){
+    panel.append(el('p',{class:'note',text:'Edit the amount to calculate a transfer plan.'}));return panel;
+  }
+  var task=taskByBill.get(r.id),plan=transferPlan(r,task),left=remaining(r);
+  panel.append(el('div',{class:'amounts'},el('span',{text:cash(saved(r))+' saved'}),
+    el('strong',{text:balanceLabel(r)})),
+    el('progress',{max:cents(r.amount),value:Math.min(saved(r),cents(r.amount)),'aria-label':'Money set aside for '+r.title}));
+  if(r.carry)panel.append(el('p',{class:'note',text:'Includes '+cash(r.carry)+' carried forward.'}));
+  if(canFund(r)){
+    var label=plan.immediate?'One-off · '+cash(left):'Weekly · '+cash(plan.first.cents)+' · '+dueLabel(plan.first.date);
+    var details=el('details',{class:'schedule'},el('summary',{text:label}));
+    var annual=cents(r.amount)*(12/EVERY_MONTHS[r.every]);
+    details.append(el('p',{class:'note',text:r.every?
+      cash(annual)+' per year divided by 52, rounded up to the cent.':
+      plan.immediate?'No weekly transfers remain before the due date. This balance is separate from your weekly total.':
+      'Temporary weekly amount. The last transfer is capped at the balance.'}));
+    for(var i=0;i<Math.min(plan.count,54);i++){
+      var part=plan.at(i);
+      details.append(el('div',{class:'line'},longDate(part.date),el('span',{text:cash(part.cents)})));
+    }
+    if(plan.count>54)details.append(el('p',{class:'note',text:'Plus '+(plan.count-54)+' later transfers.'}));
+    panel.append(details);
+  }
+  if(plan.shortfall){
+    panel.append(el('p',{class:'note gap',text:cash(plan.shortfall)+' extra needed '+(diff(r.due)<=0?'now':'by '+longDate(r.due))+'.'}));
+  }else{
+    panel.append(el('p',{class:'note',text:left?'On track for '+longDate(r.due)+'.':
+      surplus(r)?'The extra carries forward when you mark paid.':'Ready to pay the provider.'}));
+  }
+  if(r.transfers.length){
+    var log=el('details',{},el('summary',{text:'Transfers recorded ('+r.transfers.length+')'}));
+    r.transfers.slice().reverse().forEach(function(x){
+      log.append(el('div',{class:'line'},longDate(x.day),el('span',{text:cash(x.cents)})));
+    });
+    panel.append(log);
+  }
+  var actions=el('div',{class:'quick'});
+  if(task&&canFund(r)&&!doneToday(task)){
+    var record=el('button',{type:'button',class:'btn small',text:'Log transfer'});
+    record.dataset.focus='log-'+r.id;
+    record.addEventListener('click',function(){openTransfer(r,task)});actions.append(record);
+  }
+  if(task||canFund(r)){
+    var edit=el('button',{type:'button',class:task?'btn ghost small':'btn small',text:task?'Edit task':'Create transfer task'});
+    edit.dataset.focus='link-'+r.id;
+    edit.addEventListener('click',function(){
+      openEditor(task||cleanItem({kind:'task',title:'Save for '+r.title,area:'money',billId:r.id,
+        due:today(),repeat:'weekly',ex:r.ex}),!task);
+    });
+    actions.append(edit);
+  }
+  if(task&&r.transfers.some(function(x){return x.taskId===task.id&&x.day===today()})&&doneToday(task)){
+    var undo=el('button',{type:'button',class:'btn ghost small',text:'Undo transfer'});
+    undo.dataset.focus='log-'+r.id;
+    undo.addEventListener('click',function(){toggleTask(task.id,true)});actions.append(undo);
+  }
+  if(actions.childElementCount)panel.append(actions);
+  return panel;
+}
+function renderWeekly(bills,examples){
+  var split=$('#weeklySplit'),ongoing=0,temporary=0,extra=0;
+  split.replaceChildren();
+  bills.filter(canFund).forEach(function(r){
+    var plan=transferPlan(r,taskByBill.get(r.id)),rate=plan.first.cents;
+    extra+=plan.shortfall;
+    if(plan.immediate)return;
+    if(r.every)ongoing+=rate;else temporary+=rate;
+    split.append(el('div',{class:'line'},el('span',{text:r.title+(r.every?'':' · one-off')}),
+      el('span',{class:'money',text:cash(rate)})));
+  });
+  $('#weeklyLabel').textContent=examples?'Example weekly total':'Set aside each week';
+  $('#weeklyTotal').textContent=cash(ongoing+temporary);
+  $('#weeklyNote').textContent=examples?'Add your own bill to replace these examples in your totals.':
+    temporary?(ongoing?cash(ongoing)+' recurring + '+cash(temporary)+' for one-offs.':'One-off bills drop out once funded.'):
+    ongoing?'Fixed weekly amount. Extra savings roll over when you mark a bill paid.':
+    extra?'No weekly transfers left before the due date.':
+    bills.some(r=>r.amount)?'All one-off bills are funded.':'Add a bill with an amount to see your weekly plan.';
+  $('#weeklyGap').hidden=!extra;
+  $('#weeklyGap').textContent=extra?cash(extra)+' extra needed by the due dates below.':'';
+  $('#weeklyDetails').hidden=!split.childElementCount;
+}
 function renderBills(){
   var host=$('#billList');host.textContent='';
   var all=renewals(),open=all.filter(function(r){return !r.paid}).sort(cmp),paid=all.filter(function(r){return r.paid});
-  function sumWithin(d){return open.filter(function(r){return diff(r.due)<=d}).reduce(function(a,r){return a+r.amount},0)}
-  var due30=open.filter(function(r){return diff(r.due)<=30});
+  var examples=open.some(r=>r.ex)&&all.every(r=>r.ex);
+  var counted=examples?open:open.filter(r=>!r.ex);
+  renderWeekly(counted,examples);
+  function sumWithin(d){return counted.filter(function(r){return diff(r.due)<=d}).reduce(function(a,r){return a+r.amount},0)}
+  var due30=counted.filter(function(r){return diff(r.due)<=30});
   $('#billTotal').textContent=money(sumWithin(30));
-  $('#billTotalNote').textContent=due30.length?'due in the next 30 days across '+due30.length+(due30.length===1?' item':' items'):'nothing due in the next 30 days';
+  var left30=due30.reduce(function(sum,r){return sum+remaining(r)},0);
+  $('#billTotalNote').textContent=due30.length?'due in the next 30 days · '+cash(left30)+' left to save':'Nothing due in the next 30 days';
   var rg=$('#billRanges');rg.textContent='';
   [[7,'next 7 days'],[14,'next 14 days']].forEach(function(p){
     rg.append(el('div',{class:'stat'},el('div',{class:'v',text:money(sumWithin(p[0]))}),el('div',{class:'l',text:p[1]})));
   });
-  var monthly=open.reduce(function(a,r){return a+(r.every?r.amount*12/EVERY_MONTHS[r.every]/12:0)},0);
-  var yearly=open.reduce(function(a,r){return a+(r.every?r.amount*12/EVERY_MONTHS[r.every]:0)},0);
+  var monthly=counted.reduce(function(a,r){return a+(r.every?r.amount*12/EVERY_MONTHS[r.every]/12:0)},0);
+  var yearly=counted.reduce(function(a,r){return a+(r.every?r.amount*12/EVERY_MONTHS[r.every]:0)},0);
   rg.append(el('div',{class:'stat'},el('div',{class:'v',text:money(monthly)}),el('div',{class:'l',text:'recurring a month'})));
   rg.append(el('div',{class:'stat'},el('div',{class:'v',text:money(yearly)}),el('div',{class:'l',text:'recurring a year'})));
+  if(!examples)open.sort((a,b)=>a.ex-b.ex);
   if(!open.length)host.append(el('div',{class:'card empty',text:'No renewals yet. Add rego, insurance, subscriptions and anything else that comes round.'}));
   open.forEach(function(r){
     var n=diff(r.due),cls=n<0?' warn':n<=14?' soon':'';
@@ -1053,13 +1334,14 @@ function renderBills(){
     var info=el('div',{class:'t'},el('div',{class:'title',text:r.title}),
       el('div',{class:'meta'},el('span',{text:longDate(r.due)}),r.amount?el('span',{class:'money',text:money(r.amount)}):null,
         r.every?el('span',{text:EVERY_LABEL[r.every]}):null,r.ex?el('span',{class:'tag',text:'Example'}):null));
-    var pay=el('button',{class:'btn small',type:'button',text:'Mark paid'});
+    var pay=el('button',{class:remaining(r)?'btn ghost small':'btn small',type:'button',text:'Mark paid'});
     pay.addEventListener('click',function(){markPaid(r.id)});
     var cal=el('button',{class:'btn ghost small',type:'button',text:'Add alert'});
     cal.addEventListener('click',function(){exportICS([r],r.title)});
     var ed=el('button',{class:'btn ghost small',type:'button',text:'Edit'});
+    ed.dataset.focus='bill-'+r.id;
     ed.addEventListener('click',function(){openEditor(r)});
-    host.append(el('section',{class:'card bill'},count,info,el('div',{class:'acts'},pay,cal,ed)));
+    host.append(el('section',{class:'card bill'},count,info,renderFunding(r),el('div',{class:'acts'},pay,cal,ed)));
   });
   if(paid.length){
     var d=el('details',{class:'card'},el('summary',{text:'Paid ('+paid.length+')'}));
@@ -1086,6 +1368,11 @@ function habitOptions(){
 }
 function renderAll(){
   habitById=new Map(habits().map(function(h){return [h.id,h]}));
+  billById=new Map(renewals().map(function(r){return [r.id,r]}));
+  taskByBill=new Map(tasks().filter(function(t){return t.billId&&!t.done}).map(function(t){return [t.billId,t]}));
+  var bills=$('#tBill'),prior=bills.value;
+  bills.replaceChildren();
+  billOptions().forEach(function(o){bills.append(new Option(o[1],o[0],false,o[0]===prior))});
   var select=$('#tHabit'),selected=select.value;
   select.replaceChildren();
   habitOptions().forEach(function(o){select.append(new Option(o[1],o[0],false,o[0]===selected))});
@@ -1097,24 +1384,79 @@ function renderAll(){
 function goTab(name){
   tab=name;
   renderExamplesButton();
-  document.querySelectorAll('nav.tabs button').forEach(function(x){x.setAttribute('aria-selected',String(x.dataset.tab===name))});
+  document.querySelectorAll('nav.tabs button').forEach(function(x){var on=x.dataset.tab===name;x.setAttribute('aria-selected',String(on));x.tabIndex=on?0:-1});
   document.querySelectorAll('.view').forEach(function(v){v.classList.toggle('on',v.id==='v-'+name)});
   window.scrollTo(0,0);
 }
 document.querySelectorAll('nav.tabs button').forEach(function(b){b.addEventListener('click',function(){goTab(b.dataset.tab)})});
+// Arrow keys, Home and End move between tabs (roving tabindex), as in the ARIA tabs pattern.
+$('nav.tabs [role=tablist]').addEventListener('keydown',function(e){
+  var tabs=Array.from(this.querySelectorAll('[role=tab]')),i=tabs.indexOf(document.activeElement),n=-1;
+  if(i<0)return;
+  if(e.key==='ArrowRight'||e.key==='ArrowDown')n=(i+1)%tabs.length;
+  else if(e.key==='ArrowLeft'||e.key==='ArrowUp')n=(i+tabs.length-1)%tabs.length;
+  else if(e.key==='Home')n=0;
+  else if(e.key==='End')n=tabs.length-1;
+  if(n<0)return;
+  e.preventDefault();goTab(tabs[n].dataset.tab);tabs[n].focus();
+});
 
 /* ---------- editor sheet ---------- */
-function closeSheet(){$('#sheet').classList.add('hidden');$('#shForm').textContent=''}
+var sheetOpener=null;
+// While a modal is open the page behind it is inert: no Tab stops, and screen readers skip it.
+function setInert(on){document.querySelectorAll('.app,nav.tabs').forEach(function(n){n.inert=on})}
+function showSheet(initial){
+  sheetOpener=document.activeElement;
+  $('#toast').classList.add('hidden');
+  $('#sheet').classList.remove('hidden');setInert(true);
+  initial.focus();
+}
+function closeSheet(){
+  var wasOpen=!$('#sheet').classList.contains('hidden');
+  $('#sheet').classList.add('hidden');$('#shForm').textContent='';
+  if(!document.body.classList.contains('locked'))setInert(false);
+  var back=sheetOpener;sheetOpener=null;
+  if(!wasOpen||document.body.classList.contains('locked'))return;
+  // Saving rebuilds the list, so find the replacement for the original button.
+  if(back&&!back.isConnected){
+    var key=back.dataset.focus;
+    back=key&&Array.from(document.querySelectorAll('.view.on [data-focus]')).find(function(node){
+      return node.dataset.focus===key&&node.getClientRects().length;
+    });
+  }
+  (back||$('[role=tab][aria-selected=true]')).focus();
+}
 $('#sheet').addEventListener('click',function(e){if(e.target===this)closeSheet()});
-document.addEventListener('keydown',function(e){if(e.key==='Escape')closeSheet()});
+document.addEventListener('keydown',function(e){
+  if(e.key==='Escape'){closeSheet();return}
+  if(e.key!=='Tab')return;
+  var modal=document.body.classList.contains('locked')?$('#lock'):$('#sheet:not(.hidden)');
+  if(!modal)return;
+  var stops=Array.from(modal.querySelectorAll('button,input,textarea,select,a[href],[tabindex]'))
+    .filter(node=>!node.disabled&&node.tabIndex>=0&&node.getClientRects().length);
+  var first=stops[0],last=stops[stops.length-1];
+  if(first&&e.target===(e.shiftKey?first:last)){
+    e.preventDefault();(e.shiftKey?last:first).focus();
+  }
+});
 function fl(label,node,full){return el('label',{class:'fl'+(full?' full':'')},el('span',{text:label}),node)}
 function selectOf(id,opts,val){
   var s=el('select',{id:id});opts.forEach(function(o){var op=el('option',{value:o[0],text:o[1]});if(o[0]===String(val))op.selected=true;s.append(op)});return s;
 }
 var AREA_OPTS=AREAS.map(function(a){return [a.id,a.name]});
-function openEditor(it){
+function prepareTransfer(task){
+  var bill=billById.get(task.billId);
+  if(!bill)return true;
+  if(task.done){toast('Reopen this task before linking a bill.');return false}
+  if(!bill.every&&task.due>bill.due&&task.due>today()&&remaining(bill)){
+    toast('Choose a transfer date on or before the bill is due.');return false;
+  }
+  task.repeat='weekly';task.due=task.due||today();
+  return true;
+}
+function openEditor(it,creating){
   var form=$('#shForm');form.textContent='';
-  $('#shTitle').textContent=it.kind==='task'?'Edit task':it.kind==='habit'?'Edit habit':'Edit renewal';
+  $('#shTitle').textContent=creating?'Create transfer task':it.kind==='task'?'Edit task':it.kind==='habit'?'Edit habit':'Edit renewal';
   var title=el('input',{type:'text',id:'e_title',value:it.title,autocomplete:'off',required:true});
   form.append(fl('Title',title,true));
   if(it.kind==='task'){
@@ -1127,8 +1469,28 @@ function openEditor(it){
       b.addEventListener('click',function(){$('#e_due').value=p[1]===null?'':addDays(today(),p[1])});q.append(b);
     });
     form.append(q);
+    var billSelect=selectOf('e_bill',billOptions(it),it.billId);
+    var hint=el('p',{class:'note full'});
+    form.append(fl('Linked bill',billSelect,true),hint);
+    function updateBill(){
+      var r=billById.get(billSelect.value),date=$('#e_due'),repeat=$('#e_repeat');
+      repeat.disabled=!!r;
+      q.lastElementChild.classList.toggle('hidden',!!r);
+      date.parentElement.firstElementChild.textContent=r?'Next transfer date':'Due date';
+      if(!r){
+        hint.textContent=billSelect.options.length>1?'Link a bill to track transfers when you complete this task.':'Add a bill with an amount in Bills, or edit its existing transfer task.';
+        return;
+      }
+      repeat.value='weekly';
+      if(!date.value)date.value=today();
+      hint.textContent=transferHint(r,{due:date.value,dom:date.value===it.due?it.dom:0});
+    }
+    billSelect.addEventListener('change',updateBill);
+    $('#e_due').addEventListener('change',updateBill);
+    q.addEventListener('click',updateBill);
+    updateBill();
     form.append(fl('Linked habit',selectOf('e_habit',habitOptions(),it.habitId),true));
-    form.append(el('p',{class:'note full',text:habitById.size?'Checking off this task logs one habit day.':'Create a habit in Habits to link it here.'}));
+    if(!creating)form.append(el('p',{class:'note full',text:habitById.size?'Checking off this task logs one habit day.':'Create a habit in Habits to link it here.'}));
     var pri=el('input',{type:'checkbox',id:'e_pri'});pri.checked=!!it.pri;
     form.append(el('label',{class:'full',style:'display:flex;gap:10px;align-items:center;min-height:44px'},pri,'High priority (!)'));
   }else if(it.kind==='habit'){
@@ -1138,27 +1500,45 @@ function openEditor(it){
     form.append(fl('Amount',el('input',{type:'number',id:'e_amount',inputmode:'decimal',min:'0',step:'0.01',value:it.amount||''})),
       fl('Repeats',selectOf('e_every',[['','Once only'],['month','Monthly'],['quarter','Every 3 months'],['year','Yearly']],it.every)),
       fl('Due date',el('input',{type:'date',id:'e_due',value:it.due,required:true}),true));
+    if(it.ex)form.append(el('label',{class:'full',style:'display:flex;gap:10px;align-items:center;min-height:44px'},
+      el('input',{type:'checkbox',id:'keepBill',checked:true}),'Keep as my bill and include in totals'));
   }
   var row=el('div',{class:'quick full',style:'margin-top:4px'});
   var save1=el('button',{class:'btn',type:'submit',text:'Save'});
   var cancel=el('button',{class:'btn ghost',type:'button',text:'Cancel'});cancel.addEventListener('click',closeSheet);
   var del=el('button',{class:'btn danger',type:'button',text:'Delete'});
   del.addEventListener('click',function(){closeSheet();remove(it.id)});
-  row.append(save1,cancel,del);form.append(row);
+  row.append(save1,cancel);if(!creating)row.append(del);form.append(row);
   form.onsubmit=function(e){
     e.preventDefault();
     var n=Object.assign({},it);n.title=$('#e_title').value;
     if(it.kind==='task'){
-      n.habitId=$('#e_habit').value;
+      n.habitId=$('#e_habit').value;n.billId=$('#e_bill').value;
       n.area=$('#e_area').value;n.repeat=$('#e_repeat').value;n.due=$('#e_due').value;n.pri=$('#e_pri').checked?1:0;
-      n.dom=n.due?parse(n.due).getDate():0;
+      if(n.due!==it.due||n.repeat!==it.repeat)n.dom=n.due?parse(n.due).getDate():0;
+      if(!prepareTransfer(n))return;
     }else if(it.kind==='habit'){n.area=$('#e_area').value;n.target=+$('#e_target').value}
-    else{n.amount=parseFloat($('#e_amount').value)||0;n.every=$('#e_every').value;n.due=$('#e_due').value||it.due;n.dom=parse(n.due).getDate()}
+    else{n.amount=parseFloat($('#e_amount').value)||0;n.every=$('#e_every').value;n.due=$('#e_due').value||it.due;if(n.due!==it.due)n.dom=parse(n.due).getDate();
+      if(it.ex&&$('#keepBill').checked)n.ex=0;
+      if(!n.every&&(n.amount!==it.amount||n.due!==it.due||it.every))delete n.weeklyCents;
+      if(!n.every&&cents(n.amount)<saved(it)){toast('Amount cannot be less than money already set aside.');return}
+    }
     var c=cleanItem(n);if(!c){toast('A title is needed');return}
-    if(commit(c))closeSheet();
+    var reminder=c.kind==='renewal'&&taskByBill.get(c.id);
+    var linked=c.kind==='task'&&withPayday(billById.get(c.billId),c);
+    if(reminder){
+      reminder=Object.assign({},reminder,{repeat:'weekly'});
+      if(!c.every&&remaining(c)&&reminder.due>c.due)reminder.due=c.due<today()?today():c.due;
+      if(!c.every&&!n.weeklyCents&&reminder.due>today())c.weeklyCents=oneOffRate(c,reminder.due);
+      if(!c.amount)reminder.billId='';
+      if(it.ex&&!c.ex)reminder.ex=0;
+    }
+    if(commit(c,null,reminder,linked)){
+      closeSheet();
+      if(creating)toast('Transfer task created');
+    }
   };
-  $('#sheet').classList.remove('hidden');
-  setTimeout(function(){try{title.focus()}catch(e){}},50);
+  showSheet(title);
 }
 
 /* ---------- quick add ---------- */
@@ -1168,7 +1548,7 @@ $('#hTarget').innerHTML='<option value="7">Every day</option>'+[6,5,4,3,2,1].map
 $('#tEvery').innerHTML=$('#bEvery').innerHTML;
 $('#tTarget').innerHTML=$('#hTarget').innerHTML;
 var touched={},typeOv=null,TYPES=['task','bill','habit'];
-var fields={habitId:$('#tHabit'),due:$('#tDue'),area:$('#tArea'),repeat:$('#tRepeat'),amount:$('#tAmount'),every:$('#tEvery'),target:$('#tTarget')};
+var fields={billId:$('#tBill'),habitId:$('#tHabit'),due:$('#tDue'),area:$('#tArea'),repeat:$('#tRepeat'),amount:$('#tAmount'),every:$('#tEvery'),target:$('#tTarget')};
 Object.keys(fields).forEach(function(key){
   function update(){touched[key]=true;previewQuick()}
   fields[key].addEventListener('input',update);
@@ -1200,11 +1580,20 @@ function quickDraft(){
   Object.keys(fields).forEach(function(key){
     if(touched[key])q[key]=fields[key].value;
   });
+  if(q.type==='task'&&billById.has(q.billId)){
+    q.repeat='weekly';q.due=q.due||today();
+    if(!touched.area)q.area='money';
+  }
   q.amount=Number(q.amount);q.target=Number(q.target);
   return q;
 }
 function previewQuick(){
   var q=quickDraft(),bill=q.type==='bill',habit=q.type==='habit';
+  var linkedBill=q.type==='task'&&billById.get(q.billId);
+  $('#billLink').classList.toggle('hidden',bill||habit||fields.billId.options.length<2);
+  fields.repeat.disabled=!!linkedBill;
+  $('#transferPreview').classList.toggle('hidden',!linkedBill);
+  if(linkedBill)$('#transferPreview').textContent=transferHint(linkedBill,q);
   $('#habitLink').classList.toggle('hidden',bill||habit||!habitById.size);
   fields.area.classList.toggle('hidden',bill);
   fields.repeat.classList.toggle('hidden',bill||habit);
@@ -1213,7 +1602,7 @@ function previewQuick(){
   fields.target.classList.toggle('hidden',!habit);
   fields.due.classList.toggle('hidden',habit);
   $('#quickDates').classList.toggle('hidden',habit);
-  $('[data-q="x"]').classList.toggle('hidden',bill);
+  $('[data-q="x"]').classList.toggle('hidden',bill||!!linkedBill);
   Object.keys(fields).forEach(function(key){
     if(!touched[key])fields[key].value=q[key]||'';
   });
@@ -1231,6 +1620,7 @@ function previewQuick(){
       bits.push(dueLabel(q.due|| (q.repeat?today():'')));
       if(q.repeat)bits.push(q.repeat);
       if(q.pri)bits.push('High priority');
+      if(linkedBill)bits.push(short(linkedBill.title)+' · '+cash(transferPlan(withPayday(linkedBill,q),q).first.cents));
       if(habitById.has(q.habitId))bits.push('Habit · '+short(habitById.get(q.habitId).title));
     }
   }
@@ -1248,8 +1638,10 @@ $('#addForm').addEventListener('submit',function(e){
     if(!q.due){showOptions(true);fields.due.focus();toast('Choose a due date for this bill.');return}
     if(!fields.amount.validity.valid){showOptions(true);fields.amount.reportValidity();return}
   }
+  if(q.type==='task'&&!prepareTransfer(q)){showOptions(true);return}
   q.id=uid();q.kind=q.type==='bill'?'renewal':q.type;
-  if(!commit(cleanItem(q)))return;
+  var linked=q.kind==='task'&&withPayday(billById.get(q.billId),q);
+  if(!commit(cleanItem(q),null,linked))return;
   toast((q.type==='bill'?'Added bill: ':q.type==='habit'?'Added habit: ':'Added: ')+short(q.title));
   $('#tTitle').value='';touched={};typeOv=null;showOptions(false);previewQuick();
 });
@@ -1298,6 +1690,7 @@ function icsEvent(it){
   var title=(task?'':'Due: ')+it.title+(!task&&it.amount?' ('+money(it.amount)+')':'');
   var L=['BEGIN:VEVENT','UID:'+it.id+'-'+ymd(it.due)+'@controlroom','DTSTAMP:'+stamp(),
     'DTSTART;VALUE=DATE:'+ymd(it.due),'DTEND;VALUE=DATE:'+ymd(addDays(it.due,1)),'SUMMARY:'+icsEsc(title)];
+  if(rule&&task&&billById.has(it.billId)&&!billById.get(it.billId).every)rule+=';UNTIL='+ymd(billById.get(it.billId).due);
   if(rule)L.push('RRULE:'+rule);
   alarms.forEach(function(tr){L.push('BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsEsc(title),'TRIGGER:'+tr,'END:VALARM')});
   L.push('END:VEVENT');return L;
@@ -1387,11 +1780,25 @@ async function press(k){
     if(ok){unlock()}else{$('#lockMsg').textContent='Wrong PIN';entry='';setTimeout(paintDots,200)}
   }
 }
+var lockOpener=null;
 function lock(){
   if(!settings.pin)return;
-  closeSheet();entry='';paintDots();$('#lockMsg').textContent='';document.body.classList.add('locked');
+  closeSheet();$('#toast').classList.add('hidden');
+  if(!document.body.classList.contains('locked'))lockOpener=document.activeElement;
+  entry='';paintDots();$('#lockMsg').textContent='';document.body.classList.add('locked');setInert(true);
+  var first=$('#lockPad button');if(first)first.focus();
 }
-function unlock(){entry='';paintDots();$('#lockMsg').textContent='';document.body.classList.remove('locked')}
+function unlock(){
+  entry='';paintDots();$('#lockMsg').textContent='';document.body.classList.remove('locked');setInert(false);
+  var back=lockOpener;lockOpener=null;
+  if(back&&document.contains(back)){try{back.focus()}catch(e){}}
+}
+// A hardware keyboard can type the PIN too.
+document.addEventListener('keydown',function(e){
+  if(!document.body.classList.contains('locked')||e.ctrlKey||e.metaKey||e.altKey)return;
+  if(/^[0-9]$/.test(e.key)){e.preventDefault();press(e.key)}
+  else if(e.key==='Backspace'){e.preventDefault();press('\u232b')}
+});
 $('#lockForgot').addEventListener('click',function(){
   var b=this;
   if(!eraseArmed){eraseArmed=true;b.textContent='Tap again to erase all data and unlock';setTimeout(function(){eraseArmed=false;b.textContent='Forgot PIN'},5000);return}

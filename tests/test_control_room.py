@@ -1,7 +1,9 @@
 """Run with python -m unittest discover -s tests -v after installing Playwright
 (python -m pip install 'playwright>=1.45' && python -m playwright install chromium).
+Set CHROMIUM_PATH to use a specific browser binary, or to '' for Playwright's download.
 """
 import json
+import os
 import shutil
 import tempfile
 import threading
@@ -38,7 +40,9 @@ class ControlRoom(unittest.TestCase):
         cls.url = f'http://127.0.0.1:{server.server_port}/control-room/'
         driver = sync_playwright().start()
         cls.addClassCleanup(driver.stop)
-        cls.browser = driver.chromium.launch(executable_path=shutil.which('chromium'))
+        # CHROMIUM_PATH overrides the browser; set it to '' to use Playwright's own download.
+        chromium = os.environ['CHROMIUM_PATH'] if 'CHROMIUM_PATH' in os.environ else shutil.which('chromium')
+        cls.browser = driver.chromium.launch(executable_path=chromium or None)
         cls.addClassCleanup(cls.browser.close)
 
     def setUp(self):
@@ -321,3 +325,335 @@ class ControlRoom(unittest.TestCase):
         p.click('#taskList summary')
         p.click('#taskList .done .check')
         self.assertEqual(self.state()['items'][0]['log'], {})
+
+    def add_bill(self, amount='120.01', due='2026-07-29', every='month', title='Power'):
+        p = self.page
+        p.click('[data-tab=bills]')
+        p.fill('#bTitle', title)
+        p.fill('#bAmount', amount)
+        p.select_option('#bEvery', every)
+        p.fill('#bDue', due)
+        p.click('#billForm button')
+
+    def create_transfer_task(self, date=None):
+        p = self.page
+        p.get_by_text('Create transfer task', exact=True).first.click()
+        if date:
+            p.fill('#e_due', date)
+        p.click('#shForm [type=submit]')
+
+    def test_fixed_weekly_transfers_and_surplus_after_payment(self):
+        p = self.page
+        p.click('#clearEx')
+        self.add_bill('17.99', '2026-07-31')
+        self.create_transfer_task()
+        for day in (1, 8, 15, 22, 29):
+            p.clock.set_fixed_time(f'2026-07-{day:02}T00:00:00Z')
+            p.reload()
+            p.click('#taskList .check')
+            self.assertEqual(p.input_value('#transferAmount'), '4.16')
+            p.click('#shForm [type=submit]')
+        bill, task = self.state()['items']
+        self.assertEqual(sum(x['cents'] for x in bill['transfers']), 2080)
+        self.assertFalse(bill['paid'])
+        self.assertEqual(task['repeat'], 'weekly')
+        p.click('[data-tab=bills]')
+        self.assertIn('2.81 extra', p.inner_text('.fund'))
+        self.assertIn('4.16', p.inner_text('#weeklyTotal'))
+        p.get_by_text('Mark paid', exact=True).click()
+        bill, task = self.state()['items']
+        self.assertEqual(bill['due'], '2026-08-31')
+        self.assertEqual(bill['carry'], 281)
+        self.assertEqual(task['due'], '2026-08-05')
+        self.assertEqual(bill['transfers'], [])
+        self.assertEqual(task['billId'], bill['id'])
+        self.assertIn('weekly', p.inner_text('.schedule').lower())
+        p.click('#toastBtn')
+        self.assertEqual(len(self.state()['items'][0]['transfers']), 5)
+        p.get_by_text('Mark paid', exact=True).click()
+        p.reload()
+        p.click('[data-tab=bills]')
+        self.assertIn('2.81 saved', p.inner_text('.fund'))
+        self.assertIn('15.18 left', p.inner_text('.fund'))
+        self.assertIn('4.16', p.inner_text('.schedule summary'))
+
+    def test_calendar_months_and_one_time_deadlines(self):
+        p = self.page
+        p.click('#clearEx')
+        self.add_bill('100.01', '2026-10-01', 'quarter', 'Quarterly')
+        self.add_bill('1200', '2027-07-01', 'year', 'Insurance')
+        self.add_bill('87', '2026-07-01', '', 'One time')
+        self.add_bill('23', '2026-06-15', '', 'Overdue')
+        self.add_bill('59.99', '2026-07-31', 'month', 'Subscription')
+        for title, slots, first in [('Quarterly', 14, '7.70'), ('Insurance', 53, '23.08'),
+                                    ('One time', 0, '87.00'), ('Overdue', 0, '23.00'),
+                                    ('Subscription', 5, '13.85')]:
+            card = p.locator('.bill').filter(has_text=title)
+            self.assertEqual(card.locator('.schedule .line').count(), slots)
+            self.assertIn(first, card.locator('.schedule summary').inner_text())
+        p.clock.set_fixed_time('2027-01-31T00:00:00Z')
+        p.reload()
+        self.add_bill('600', '2027-04-30', '', 'Trip')
+        trip = p.locator('.bill').filter(has_text='Trip')
+        trip.locator('.schedule summary').click()
+        rows = trip.locator('.schedule .line').all_inner_texts()
+        self.assertEqual(len(rows), 13)
+        self.assertIn('28 Feb', rows[4])
+        self.assertIn('7 Mar', rows[5])
+        self.assertIn('46.08', rows[-1])
+
+    def test_link_existing_task_missed_date_partial_and_undo(self):
+        p = self.page
+        p.click('#clearEx')
+        self.add_bill('120', '2026-07-29')
+        p.click('[data-tab=today]')
+        p.fill('#tTitle', 'Save for power')
+        p.press('#tTitle', 'Enter')
+        p.click('#taskList .tbtn')
+        p.select_option('#e_bill', index=1)
+        p.click('#shForm [type=submit]')
+        p.clock.set_fixed_time('2026-07-09T00:00:00Z')
+        p.reload()
+        p.click('#taskList .check')
+        self.assertEqual(p.input_value('#transferAmount'), '27.70')
+        p.fill('#transferAmount', '0')
+        p.click('#shForm [type=submit]')
+        self.assertEqual(self.state()['items'][0]['transfers'], [])
+        p.fill('#transferAmount', '20.01')
+        p.click('#shForm [type=submit]')
+        p.reload()
+        self.assertIn('99.99 left', p.inner_text('#taskList'))
+        p.click('[data-tab=bills]')
+        self.assertIn('27.70', p.inner_text('.schedule summary'))
+        self.assertIn('44.59 extra', p.inner_text('.fund .gap'))
+        self.assertIn('44.59 extra', p.inner_text('#weeklyGap'))
+        p.get_by_text('Undo transfer', exact=True).click()
+        bill, task = self.state()['items']
+        self.assertEqual(bill['transfers'], [])
+        self.assertEqual(task['due'], '2026-07-01')
+
+    def test_quick_link_and_failure_is_atomic(self):
+        p = self.page
+        p.click('#clearEx')
+        self.add_bill('300', '2026-10-01', 'quarter')
+        p.click('[data-tab=today]')
+        p.fill('#tTitle', 'Set aside')
+        p.click('#optBtn')
+        p.select_option('#tBill', index=1)
+        self.assertIn('23.08', p.inner_text('#transferPreview'))
+        p.press('#tTitle', 'Enter')
+        original = self.state()
+        self.assertEqual(original['items'][1]['repeat'], 'weekly')
+        p.click('[data-tab=week]')
+        p.click('#days .check')
+        p.evaluate("""() => {Storage.prototype.setItem = () => {throw Error('Full')}}""")
+        p.click('#shForm [type=submit]')
+        self.assertEqual(self.state(), original)
+        self.assertEqual(p.evaluate('__cr.items()'), original['items'])
+        self.assertTrue(p.locator('#transferAmount').is_visible())
+
+    def test_transfer_backup_relink_and_month_end(self):
+        p = self.page
+        p.click('#clearEx')
+        self.add_bill('100', '2026-10-31', 'quarter')
+        self.create_transfer_task('2026-07-31')
+        p.clock.set_fixed_time('2026-07-31T00:00:00Z')
+        p.reload()
+        p.click('#taskList .check')
+        self.assertEqual(p.input_value('#transferAmount'), '7.70')
+        p.click('#shForm [type=submit]')
+        original = self.state()
+        self.assertEqual(original['items'][1]['due'], '2026-08-07')
+        p.click('[data-tab=more]')
+        p.fill('#impText', json.dumps(dict(app='control-room', version=2,
+                                            items=original['items'], hist=original['hist'])))
+        p.click('#impBtn')
+        p.click('#impBtn')
+        self.assertEqual(self.state()['items'], original['items'])
+        p.click('[data-tab=bills]')
+        self.assertIn('92.30 left', p.inner_text('.fund'))
+        p.get_by_text('Edit task', exact=True).click()
+        p.select_option('#e_bill', '')
+        p.click('#shForm [type=submit]')
+        p.click('[data-tab=today]')
+        p.click('#taskList summary')
+        p.click('#taskList .done .check')
+        self.assertEqual(self.state()['items'][0]['transfers'], [])
+        self.assertEqual(self.state()['items'][1]['billId'], '')
+
+    def test_weekly_total_excludes_examples_and_sums_rounded_rates(self):
+        p = self.page
+        self.add_bill('17.99', '2026-07-31', 'month', 'Stream')
+        self.add_bill('51.85', '2026-10-01', 'quarter', 'Rego')
+        self.add_bill('1200', '2027-07-01', 'year', 'Insurance')
+        self.assertIn('31.23', p.inner_text('#weeklyTotal'))
+        self.assertIn('17.99', p.text_content('#billTotal'))
+        p.click('#weeklyDetails summary')
+        rows = p.locator('#weeklySplit .line').all_inner_texts()
+        self.assertEqual(len(rows), 3)
+        for row, rate in zip(rows, ['4.16', '3.99', '23.08']):
+            self.assertIn(rate, row)
+
+    def test_one_off_due_today_stays_out_of_weekly_total(self):
+        p = self.page
+        p.click('#clearEx')
+        self.add_bill('87', '2026-07-01', '', 'One time')
+        self.add_bill('17.99', '2026-07-31', 'month', 'Stream')
+        self.assertIn('4.16', p.inner_text('#weeklyTotal'))
+        self.assertIn('87.00 extra', p.inner_text('#weeklyGap'))
+        self.assertEqual(p.locator('#weeklySplit .line').count(), 1)
+        self.assertIn('One-off', p.locator('.schedule summary').first.inner_text())
+
+    def test_one_off_uses_selected_first_payday_then_stays_fixed(self):
+        p = self.page
+        p.click('#clearEx')
+        self.add_bill('30', '2026-07-22', '', 'Trip')
+        self.assertIn('10.00', p.inner_text('#weeklyTotal'))
+        self.create_transfer_task('2026-07-08')
+        self.assertIn('15.00', p.inner_text('#weeklyTotal'))
+        p.clock.set_fixed_time('2026-07-17T00:00:00Z')
+        p.reload()
+        p.click('[data-tab=bills]')
+        self.assertIn('15.00', p.inner_text('#weeklyTotal'))
+        self.assertIn('15.00 extra', p.inner_text('#weeklyGap'))
+
+    def test_keep_edited_example_with_linked_task(self):
+        p = self.page
+        p.click('[data-tab=bills]')
+        self.create_transfer_task()
+        card = p.locator('.bill').filter(has_text='Streaming subscription')
+        card.get_by_text('Edit', exact=True).click()
+        p.fill('#e_title', 'My subscription')
+        p.click('#shForm [type=submit]')
+        self.assertIn('4.16', p.inner_text('#weeklyTotal'))
+        p.click('[data-tab=today]')
+        p.click('#clearEx')
+        bill, task = self.state()['items']
+        self.assertEqual(bill['title'], 'My subscription')
+        self.assertEqual(task['billId'], bill['id'])
+
+    def test_temporary_one_off_stops_exactly_at_target(self):
+        p = self.page
+        p.click('#clearEx')
+        self.add_bill('10', '2026-07-22', '', 'Trip')
+        self.create_transfer_task()
+        for day, transfer in [(1, '3.34'), (8, '3.34'), (15, '3.32')]:
+            p.clock.set_fixed_time(f'2026-07-{day:02}T00:00:00Z')
+            p.reload()
+            p.click('[data-tab=bills]')
+            self.assertIn(transfer, p.inner_text('#weeklyTotal'))
+            p.get_by_text('Log transfer', exact=True).click()
+            self.assertEqual(p.input_value('#transferAmount'), transfer)
+            if day == 15:
+                p.fill('#transferAmount', '3.33')
+                p.click('#shForm [type=submit]')
+                self.assertEqual(len(self.state()['items'][0]['transfers']), 2)
+                p.fill('#transferAmount', transfer)
+            p.click('#shForm [type=submit]')
+        self.assertIn('Fully funded', p.inner_text('.fund'))
+        self.assertIn('0.00', p.inner_text('#weeklyTotal'))
+        self.assertEqual(p.locator('.schedule').count(), 0)
+        self.assertFalse(self.state()['items'][0]['paid'])
+
+    def test_preview_backup_keeps_transfers_habits_and_unrelated_tasks(self):
+        p = self.page
+        transfer = dict(day='2026-06-30', taskId='t', cents=1923)
+        items = [
+            dict(kind='renewal', id='r', title='Rego', amount=100, every='quarter',
+                 due='2026-09-30', transfers=[transfer]),
+            dict(kind='habit', id='h', title='Review', log={'2026-06-30': 1}),
+            dict(kind='task', id='t', title='Transfer', billId='r', habitId='h',
+                 repeat='monthly', lastDone='2026-06-30', due='2026-07-30'),
+            dict(kind='task', id='other', title='Unrelated', repeat='monthly', due='2026-07-30')
+        ]
+        p.click('[data-tab=more]')
+        p.fill('#impText', json.dumps(dict(app='control-room', version=2, items=items, hist=[])))
+        p.click('#impBtn')
+        p.click('#impBtn')
+        p.reload()
+        bill, habit, task, other = p.evaluate('__cr.items()')
+        self.assertEqual(bill['transfers'], [transfer])
+        self.assertEqual(task['habitId'], habit['id'])
+        self.assertEqual(habit['log'], {'2026-06-30': 1})
+        self.assertEqual((task['repeat'], task['due']), ('weekly', '2026-07-07'))
+        self.assertEqual((other['repeat'], other['due']), ('monthly', '2026-07-30'))
+        p.click('[data-tab=bills]')
+        self.assertIn('80.77 left', p.inner_text('.fund'))
+
+    def test_transfer_dialog_and_save_restore_focus(self):
+        p = self.page
+        p.click('#clearEx')
+        self.add_bill()
+        self.create_transfer_task()
+        self.assertEqual(p.evaluate('document.activeElement.textContent'), 'Edit task')
+        p.get_by_text('Log transfer', exact=True).click()
+        self.assertEqual(p.evaluate('document.activeElement.id'), 'transferAmount')
+        p.keyboard.press('Shift+Tab')
+        self.assertEqual(p.evaluate('document.activeElement.textContent'), 'Record transfer')
+        p.keyboard.press('Tab')
+        self.assertEqual(p.evaluate('document.activeElement.id'), 'transferAmount')
+        p.keyboard.press('Escape')
+        self.assertEqual(p.evaluate('document.activeElement.textContent'), 'Log transfer')
+        p.keyboard.press('Enter')
+        p.click('#shForm [type=submit]')
+        self.assertEqual(p.evaluate('document.activeElement.textContent'), 'Undo transfer')
+        self.assertFalse(p.evaluate("document.querySelector('.app').inert"))
+
+    def test_single_main_landmark_and_labelled_tabpanels(self):
+        p = self.page
+        self.assertEqual(p.locator('main').count(), 1)
+        for tab in p.locator('[role=tab]').all():
+            panel = p.locator('#' + tab.get_attribute('aria-controls'))
+            self.assertEqual(panel.get_attribute('aria-labelledby'), tab.get_attribute('id'))
+
+    def test_tabs_arrow_home_end_keys_use_roving_tabindex(self):
+        p = self.page
+        p.focus('[data-tab=today]')
+        p.keyboard.press('ArrowRight')
+        self.assertEqual(p.get_attribute('[data-tab=week]', 'aria-selected'), 'true')
+        self.assertEqual(p.evaluate('document.activeElement.dataset.tab'), 'week')
+        self.assertEqual(p.get_attribute('[data-tab=today]', 'tabindex'), '-1')
+        self.assertEqual(p.get_attribute('[data-tab=week]', 'tabindex'), '0')
+        p.keyboard.press('End')
+        self.assertEqual(p.evaluate('document.activeElement.dataset.tab'), 'more')
+        p.keyboard.press('ArrowRight')
+        self.assertEqual(p.evaluate('document.activeElement.dataset.tab'), 'today')
+        p.keyboard.press('ArrowLeft')
+        self.assertEqual(p.evaluate('document.activeElement.dataset.tab'), 'more')
+        p.keyboard.press('Home')
+        self.assertEqual(p.evaluate('document.activeElement.dataset.tab'), 'today')
+        self.assertTrue(p.is_visible('#v-today'))
+
+    def test_editor_sheet_traps_focus_and_restores_it(self):
+        p = self.page
+        p.click('#taskList .tbtn')
+        self.assertTrue(p.evaluate("document.querySelector('.app').inert"))
+        self.assertTrue(p.evaluate("document.querySelector('nav.tabs').inert"))
+        p.wait_for_function("document.querySelector('#sheet').contains(document.activeElement)")
+        for _ in range(12):
+            p.keyboard.press('Tab')
+            self.assertTrue(p.evaluate("document.querySelector('#sheet').contains(document.activeElement)"))
+        p.keyboard.press('Escape')
+        self.assertFalse(p.evaluate("document.querySelector('.app').inert"))
+        self.assertEqual(p.evaluate('document.activeElement.className'), 'tbtn')
+
+    def test_pin_lock_keyboard_entry_and_focus(self):
+        p = self.page
+        p.click('[data-tab=more]')
+        p.fill('#pinNew', '1234')
+        p.click('#pinSet')
+        self.assertIn('PIN is on', p.inner_text('#pinNote'))
+        p.reload()
+        self.assertTrue(p.evaluate("document.body.classList.contains('locked')"))
+        self.assertTrue(p.evaluate("document.querySelector('#lock').contains(document.activeElement)"))
+        for digit in '1111':
+            p.keyboard.press(digit)
+        self.assertEqual(p.inner_text('#lockMsg'), 'Wrong PIN')
+        self.assertTrue(p.evaluate("document.body.classList.contains('locked')"))
+        for digit in '12':
+            p.keyboard.press(digit)
+        p.keyboard.press('Backspace')
+        for digit in '234':
+            p.keyboard.press(digit)
+        p.wait_for_function("!document.body.classList.contains('locked')")
+        self.assertFalse(p.evaluate("document.querySelector('.app').inert"))
