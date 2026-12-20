@@ -1,6 +1,6 @@
 // Bump the version whenever a file in the offline shell changes.
 var PREFIX = 'control-room-';
-var VERSION = PREFIX + 'v4';
+var VERSION = PREFIX + 'v5';
 var FILES = ['./', './index.html', './manifest.webmanifest', './apple-touch-icon.png', './icon-192.png', './icon-512.png'];
 var SHELL = FILES.map(function (file) { return new URL(file, self.registration.scope).href; });
 
