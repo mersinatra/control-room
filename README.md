@@ -4,20 +4,20 @@ Control Room is an offline planner for daily tasks, habits, bills and renewals. 
 
 ## Using Control Room
 
-- **Today** shows six life areas, up to three pinned tasks and a quick entry field for tasks, habits and bills.
+- **Today** shows progress, pinned tasks and what’s due. Use **All areas** to filter, the star to pin up to three tasks and **See all** to expand the next three tasks into a full list. Tap a task title to edit its schedule or links.
 - **Week** shows the next seven days and a weekly review.
 - **Habits** tracks weekly targets, streaks and rest days. Link a task to a habit to log a day when you complete the task.
-- **Bills** tracks due dates, weekly savings and amounts left to fund. You can export calendar alerts.
+- **Bills** lists the soonest due dates first. Amber dates flag overdue bills and bills due within three days. Open **⋯** on a bill to review the schedule, see past transfers, edit details or export a calendar alert.
 - **More** includes backups and a PIN privacy screen. The PIN hides the screen when you open the app or return after a minute away. Your data remains unencrypted.
 
 Use the arrow keys, Home or End to navigate the tabs. Dialogs keep keyboard focus inside them. The PIN screen also accepts a hardware keyboard.
 
 ## Weekly bill savings
 
-1. Add the bill amount, due date and how often it repeats. **Set aside each week** sums the weekly amounts. Open **Weekly breakdown** to see each bill’s share. Example bills are excluded once you have your own. To keep an example, edit it and select **Keep as my bill and include in totals**.
-2. Choose **Create transfer task** on the bill and set the first date to your payday. You can also choose **Linked bill** when adding or editing a task. Each bill has room for one transfer task.
-3. Move the money through your bank. Check off the task or choose **Log transfer** and confirm the amount you actually moved for that bill. Control Room only records transfers. If you made one combined bank transfer, log each bill’s share separately.
-4. After paying the provider, choose **Mark paid**. Recurring bills roll forward with any extra savings. One-off bills leave the open list.
+1. On **Bills**, tap **+** and enter the bill name, amount, due date and how often it repeats. **Set aside each week** sums the weekly amounts. Open **Weekly breakdown** to see each bill’s share. Example bills are excluded once you have your own. To keep an example, edit it and select **Keep as my bill and include in totals**.
+2. For optional reminders, choose **⋯ → Create transfer task** and set the first date to your payday. You can also choose **Linked bill** when adding or editing a task. Each bill has room for one transfer task.
+3. Move the money through your bank. Choose **Log transfer** on the bill or check off a linked task. Confirm the amount you moved. To correct it on the same day, choose **⋯ → Undo transfer**. Control Room only records transfers. If you made one combined bank transfer, log each bill’s share separately.
+4. After paying the provider, choose **⋯ → Mark paid**. Recurring bills roll forward with any extra savings. One-off bills leave the open list.
 
 For a recurring bill, the weekly amount is the annual cost divided by 52, rounded up to the next cent when necessary. A $17.99 monthly bill costs $215.88 a year, or $4.16 a week after rounding. A $51.85 quarterly bill adds $3.99 a week. Together they need $8.15 a week.
 

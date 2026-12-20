@@ -1,12 +1,15 @@
 // Bump the version whenever a file in the offline shell changes.
 var PREFIX = 'control-room-';
-var VERSION = PREFIX + 'v5';
+var VERSION = PREFIX + 'v6';
 var FILES = ['./', './index.html', './manifest.webmanifest', './apple-touch-icon.png', './icon-192.png', './icon-512.png'];
 var SHELL = FILES.map(function (file) { return new URL(file, self.registration.scope).href; });
 
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(VERSION).then(function (cache) {
-    return cache.addAll(FILES);
+    // A new worker must not seed its offline copy with the previous deployment's HTTP cache.
+    return cache.addAll(SHELL.map(function (url) {
+      return new Request(url, { cache: 'reload' });
+    }));
   }).then(function () { return self.skipWaiting(); }));
 });
 
