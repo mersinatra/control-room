@@ -176,6 +176,10 @@ summary{cursor:pointer}
 .line span:last-child{flex:none;max-width:60%}
 .bill{font-variant-numeric:tabular-nums}
 .bill-head{align-items:flex-start}
+/* Keep the separator in the gap so it disappears when the price wraps. */
+.bill-head .meta{column-gap:13px;overflow:hidden}
+.bill-price{position:relative}
+.bill-price::before{content:"·";position:absolute;left:-8px}
 .bill-more{border:0;background:none;margin:-10px -9px -6px 0;font:600 24px/1 var(--f-body);color:#c2ced8}
 .fund{margin-top:11px;font-size:14px}
 .fund strong{font-weight:550;color:var(--text)}
@@ -1213,15 +1217,16 @@ function transferHint(bill,task){
     (plan.shortfall?cash(plan.shortfall)+' extra needed by '+longDate(bill.due)+'.':'Due '+longDate(bill.due)+'.');
 }
 function billDate(r){
-  return el('span',{class:'due'+(diff(r.due)<=3?' warn':''),text:billDue(r)});
-}
-function billDue(r){
   var days=diff(r.due);
-  if(days<0)return days===-1?'1 day overdue':dueLabel(r.due);
+  return el('span',{class:'due'+(days<=3?' warn':''),text:billDue(r,days)});
+}
+function billDue(r,days){
+  if(days<0)return days===-1?'1 day overdue':(-days)+' days overdue';
   if(days===0)return 'Due today';
   if(days===1)return 'Due tomorrow';
-  return 'Due '+parse(r.due).toLocaleDateString(undefined,{day:'numeric',month:'short',
+  var date=parse(r.due).toLocaleDateString(undefined,{day:'numeric',month:'short',
     year:r.due.slice(0,4)===today().slice(0,4)?undefined:'numeric'});
+  return 'Due '+date+' ('+days+' days left)';
 }
 function billDetails(r,plan){
   var panel=el('div',{class:'bill-details full'}),left=remaining(r);
@@ -1300,7 +1305,7 @@ function billCard(r){
   more.addEventListener('click',function(){openBillMenu(r,task,plan)});
   var due=billDate(r);
   var meta=el('div',{class:'meta'},due);
-  if(r.amount)meta.append('· '+money(r.amount)+(r.every?' '+EVERY_LABEL[r.every]:''));
+  if(r.amount)meta.append(el('span',{class:'bill-price',text:money(r.amount)+(r.every?' '+EVERY_LABEL[r.every]:'')}));
   if(r.ex)meta.append(el('span',{class:'tag',text:'Example'}));
   var card=el('section',{class:'card bill','data-bill':r.id},
     el('div',{class:'bill-head'},el('div',{class:'t'},el('h2',{text:r.title}),meta),more));
