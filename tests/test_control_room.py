@@ -16,6 +16,11 @@ from playwright.sync_api import sync_playwright
 
 
 class Handler(SimpleHTTPRequestHandler):
+    def end_headers(self):
+        if self.path.startswith('/upgrade/'):
+            self.send_header('Cache-Control', 'public, max-age=600')
+        super().end_headers()
+
     def log_message(self, *args):
         pass
 
@@ -32,6 +37,7 @@ class ControlRoom(unittest.TestCase):
         for pattern in ('index.html', 'sw.js', '*.webmanifest', '*.png'):
             for file in root.glob(pattern):
                 shutil.copy(file, public)
+        cls.public = public
         handler = partial(Handler, directory=tmp.name)
         server = ThreadingHTTPServer(('127.0.0.1', 0), handler)
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -174,6 +180,23 @@ class ControlRoom(unittest.TestCase):
             }""", icon['src'])
             self.assertEqual(size, icon['sizes'])
 
+    def test_install_fetches_fresh_layout_despite_cached_html(self):
+        p = self.page
+        # Prime normal browser caching with a previous deployment at the same URL.
+        upgrade = self.public.parent / 'upgrade'
+        shutil.copytree(self.public, upgrade)
+        (upgrade / 'index.html').write_text('<title>Previous layout</title>')
+        p.goto(self.url.replace('/control-room/', '/upgrade/'))
+        self.assertEqual(p.title(), 'Previous layout')
+        shutil.copyfile(self.public / 'index.html', upgrade / 'index.html')
+        p.evaluate("navigator.serviceWorker.register('./sw.js').then(() => true)")
+        p.wait_for_function('!!navigator.serviceWorker.controller')
+        p.context.set_offline(True)
+        p.reload()
+        self.assertEqual(p.title(), 'Control Room')
+        p.click('[data-tab=bills]')
+        self.assertTrue(p.is_visible('#addBill'))
+
     def test_responsive_views(self):
         p = self.page
         self.assertLess(p.locator('#taskList .row').first.bounding_box()['y'], 520)
@@ -184,8 +207,53 @@ class ControlRoom(unittest.TestCase):
                 self.assertTrue(p.locator('#v-'+tab).is_visible())
                 self.assertLessEqual(p.evaluate('document.documentElement.scrollWidth'), width)
                 if tab == 'today':
-                    self.assertEqual(p.locator('.legend .chip:visible').count(), 6)
-                    self.assertTrue(p.locator('.legend').evaluate('el => el.scrollWidth <= el.clientWidth'))
+                    self.assertEqual(p.locator('#filterArea option').count(), 7)
+                    self.assertLess(p.locator('.hero').bounding_box()['height'], 60)
+                    self.assertFalse(p.locator('.legend').count())
+                if tab == 'bills':
+                    self.assertEqual(p.inner_text('h1'), 'Bills')
+                    self.assertFalse(p.is_visible('#e_due'))
+                    p.click('#addBill')
+                    self.assertTrue(p.locator('#e_due').evaluate('''el => {
+                        const date = el.getBoundingClientRect()
+                        const form = el.form.getBoundingClientRect()
+                        return date.right <= form.right + 1 && date.left >= form.left - 1
+                    }'''))
+                    p.keyboard.press('Escape')
+
+    def test_quiet_task_rows_filter_and_upcoming_groups(self):
+        p = self.page
+        rows = [('Gym', 1, 'health'), ('Late', 0, 'home'), ('Soon', 2, 'home'),
+                ('Friday', 3, 'health'), ('Weekend', 5, 'work'), ('Next week', 6, 'work')]
+        items = [dict(id=str(i), title=title, kind='task', area=area, pri=1,
+                      due=f'2026-07-{day:02}' if day else '2026-06-30')
+                 for i, (title, day, area) in enumerate(rows)]
+        items[0].update(repeat='weekly', habitId='gym')
+        items[2]['pri'] = 0
+        items.append(dict(id='gym', kind='habit', area='health', title='Gym', target=4))
+        p.evaluate('items => localStorage.setItem("controlroom.v1",JSON.stringify({items}))', items)
+        p.reload()
+        gym = p.locator('#taskList .row').filter(has_text='Gym')
+        self.assertEqual(gym.inner_text().count('Gym'), 1)
+        self.assertEqual(' '.join(gym.locator('.meta').inner_text().split()), 'Health · Today')
+        self.assertEqual(p.inner_text('#taskList').count('!'), 1)
+        self.assertIn('Yesterday', p.inner_text('#taskList .warn'))
+        self.assertEqual(p.locator('#upcomingGroups .task-name').all_text_contents(),
+                         ['Soon', 'Friday', 'Weekend'])
+        p.click('.see-all')
+        self.assertEqual(p.locator('#upcomingGroups h3').all_inner_texts(),
+                         ['Tomorrow', 'This week', 'Later'])
+        self.assertEqual(p.locator('#upcomingGroups .row').count(), 4)
+        p.click('.see-all')
+        self.assertEqual(p.locator('#upcomingGroups .row').count(), 3)
+        p.select_option('#filterArea', 'health')
+        self.assertEqual(p.inner_text('#heroBig'), '0 of 1 done')
+        self.assertEqual(p.locator('#taskList .task-name').all_text_contents(), ['Gym', 'Friday'])
+        gym.locator('.check').click()
+        self.assertEqual(p.inner_text('#heroBig'), '1 of 1 done')
+        self.assertEqual(self.state()['items'][-1]['log'], {'2026-07-01': 1})
+        p.click('[data-mode=week]')
+        self.assertEqual(p.inner_text('#heroBig'), '1 action')
 
     def test_file_import_legacy_history_and_focus(self):
         p = self.page
@@ -329,18 +397,83 @@ class ControlRoom(unittest.TestCase):
     def add_bill(self, amount='120.01', due='2026-07-29', every='month', title='Power'):
         p = self.page
         p.click('[data-tab=bills]')
-        p.fill('#bTitle', title)
-        p.fill('#bAmount', amount)
-        p.select_option('#bEvery', every)
-        p.fill('#bDue', due)
-        p.click('#billForm button')
+        p.click('#addBill')
+        p.fill('#e_title', title)
+        p.fill('#e_amount', amount)
+        p.select_option('#e_every', every)
+        p.fill('#e_due', due)
+        p.click('#shForm [type=submit]')
+
+    def bill_menu(self, title=None):
+        cards = self.page.locator('.bill')
+        if title:
+            cards = cards.filter(has=self.page.get_by_role('heading', name=title, exact=True))
+        cards.first.locator('.bill-more').click()
+        return self.page.locator('#shForm')
 
     def create_transfer_task(self, date=None):
         p = self.page
+        self.bill_menu()
         p.get_by_text('Create transfer task', exact=True).first.click()
         if date:
             p.fill('#e_due', date)
         p.click('#shForm [type=submit]')
+
+    def test_bill_urgency_menu_and_navigation(self):
+        p = self.page
+        p.click('#clearEx')
+        self.add_bill('100', '2026-07-05', 'month', 'Later')
+        self.add_bill('200', '2026-07-04', 'month', 'Soon')
+        self.add_bill('10', '2026-06-30', '', 'Late')
+        self.assertEqual(p.locator('.bill h2').all_inner_texts(), ['Late', 'Soon', 'Later'])
+        self.assertEqual(p.locator('.bill .warn').count(), 2)
+        self.assertFalse(p.locator('.bill progress').count())
+        self.assertFalse(p.is_visible('#e_due'))
+        for card in p.locator('.bill').all():
+            self.assertEqual(card.locator('button').count(), 2)
+            self.assertEqual(card.locator('.btn').inner_text(), 'Log transfer')
+        p.click('[data-tab=today]')
+        p.locator('#taskList .mini .tbtn').filter(has_text='Soon').click()
+        self.assertEqual(p.inner_text('h1'), 'Bills')
+        self.assertEqual(p.evaluate('document.activeElement.getAttribute("aria-label")'),
+                         'More options for Soon')
+        p.keyboard.press('Enter')
+        p.keyboard.press('Tab')
+        self.assertEqual(p.evaluate('document.activeElement.textContent'), 'Mark paid')
+        self.assertIn('Add alert', p.inner_text('#shForm'))
+        p.get_by_text('Edit bill', exact=True).click()
+        p.fill('#e_due', '2026-08-02')
+        p.click('#shForm [type=submit]')
+        self.assertEqual(p.locator('.bill h2').all_inner_texts(), ['Late', 'Later', 'Soon'])
+        self.assertEqual(p.evaluate('document.activeElement.getAttribute("aria-label")'),
+                         'More options for Soon')
+
+    def test_unlinked_transfer_log_reload_undo_and_task_link(self):
+        p = self.page
+        p.click('#clearEx')
+        self.add_bill('17.99', '2026-07-31')
+        p.get_by_text('Log transfer', exact=True).click()
+        self.assertEqual(p.input_value('#transferAmount'), '4.16')
+        p.fill('#transferAmount', '5')
+        p.click('#shForm [type=submit]')
+        self.assertIn('Logged today', p.inner_text('.bill'))
+        self.assertEqual(len(self.state()['items']), 1)
+        self.assertEqual(self.state()['hist'], [])
+        p.reload()
+        p.click('[data-tab=bills]')
+        self.assertIn('12.99 left', p.inner_text('.fund'))
+        self.assertEqual(p.locator('.bill .btn').count(), 0)
+        menu = self.bill_menu()
+        self.assertIn('Transfers recorded (1)', menu.inner_text())
+        menu.get_by_text('Undo transfer', exact=True).click()
+        self.assertIn('17.99 left', p.inner_text('.fund'))
+        p.get_by_text('Log transfer', exact=True).click()
+        p.click('#shForm [type=submit]')
+        self.create_transfer_task()
+        bill, task = self.state()['items']
+        self.assertEqual(task['due'], '2026-07-08')
+        self.assertEqual(task['billId'], bill['id'])
+        self.assertEqual(len(bill['transfers']), 1)
 
     def test_fixed_weekly_transfers_and_surplus_after_payment(self):
         p = self.page
@@ -360,22 +493,22 @@ class ControlRoom(unittest.TestCase):
         p.click('[data-tab=bills]')
         self.assertIn('2.81 extra', p.inner_text('.fund'))
         self.assertIn('4.16', p.inner_text('#weeklyTotal'))
-        p.get_by_text('Mark paid', exact=True).click()
+        self.bill_menu().get_by_text('Mark paid', exact=True).click()
         bill, task = self.state()['items']
         self.assertEqual(bill['due'], '2026-08-31')
         self.assertEqual(bill['carry'], 281)
         self.assertEqual(task['due'], '2026-08-05')
         self.assertEqual(bill['transfers'], [])
         self.assertEqual(task['billId'], bill['id'])
-        self.assertIn('weekly', p.inner_text('.schedule').lower())
+        self.assertIn('weekly', p.inner_text('.rate').lower())
         p.click('#toastBtn')
         self.assertEqual(len(self.state()['items'][0]['transfers']), 5)
-        p.get_by_text('Mark paid', exact=True).click()
+        self.bill_menu().get_by_text('Mark paid', exact=True).click()
         p.reload()
         p.click('[data-tab=bills]')
         self.assertIn('2.81 saved', p.inner_text('.fund'))
         self.assertIn('15.18 left', p.inner_text('.fund'))
-        self.assertIn('4.16', p.inner_text('.schedule summary'))
+        self.assertIn('4.16', self.bill_menu().locator('.schedule summary').inner_text())
 
     def test_calendar_months_and_one_time_deadlines(self):
         p = self.page
@@ -388,13 +521,14 @@ class ControlRoom(unittest.TestCase):
         for title, slots, first in [('Quarterly', 14, '7.70'), ('Insurance', 53, '23.08'),
                                     ('One time', 0, '87.00'), ('Overdue', 0, '23.00'),
                                     ('Subscription', 5, '13.85')]:
-            card = p.locator('.bill').filter(has_text=title)
+            card = self.bill_menu(title)
             self.assertEqual(card.locator('.schedule .line').count(), slots)
             self.assertIn(first, card.locator('.schedule summary').inner_text())
+            p.keyboard.press('Escape')
         p.clock.set_fixed_time('2027-01-31T00:00:00Z')
         p.reload()
         self.add_bill('600', '2027-04-30', '', 'Trip')
-        trip = p.locator('.bill').filter(has_text='Trip')
+        trip = self.bill_menu('Trip')
         trip.locator('.schedule summary').click()
         rows = trip.locator('.schedule .line').all_inner_texts()
         self.assertEqual(len(rows), 13)
@@ -422,10 +556,14 @@ class ControlRoom(unittest.TestCase):
         p.fill('#transferAmount', '20.01')
         p.click('#shForm [type=submit]')
         p.reload()
-        self.assertIn('99.99 left', p.inner_text('#taskList'))
+        self.assertNotIn('99.99 left', p.inner_text('#taskList'))
+        p.locator('#taskList .tbtn').first.click()
+        self.assertIn('99.99 left', p.locator('#e_bill option:checked').inner_text())
+        p.keyboard.press('Escape')
         p.click('[data-tab=bills]')
-        self.assertIn('27.70', p.inner_text('.schedule summary'))
-        self.assertIn('44.59 extra', p.inner_text('.fund .gap'))
+        self.assertIn('99.99 left', p.inner_text('.fund'))
+        self.assertIn('44.59 extra', p.inner_text('.rate .gap'))
+        self.assertIn('27.70', self.bill_menu().locator('.schedule summary').inner_text())
         self.assertIn('44.59 extra', p.inner_text('#weeklyGap'))
         p.get_by_text('Undo transfer', exact=True).click()
         bill, task = self.state()['items']
@@ -472,7 +610,7 @@ class ControlRoom(unittest.TestCase):
         self.assertEqual(self.state()['items'], original['items'])
         p.click('[data-tab=bills]')
         self.assertIn('92.30 left', p.inner_text('.fund'))
-        p.get_by_text('Edit task', exact=True).click()
+        self.bill_menu().get_by_text('Edit task', exact=True).click()
         p.select_option('#e_bill', '')
         p.click('#shForm [type=submit]')
         p.click('[data-tab=today]')
@@ -502,7 +640,7 @@ class ControlRoom(unittest.TestCase):
         self.assertIn('4.16', p.inner_text('#weeklyTotal'))
         self.assertIn('87.00 extra', p.inner_text('#weeklyGap'))
         self.assertEqual(p.locator('#weeklySplit .line').count(), 1)
-        self.assertIn('One-off', p.locator('.schedule summary').first.inner_text())
+        self.assertIn('One-off', self.bill_menu('One time').locator('.schedule summary').inner_text())
 
     def test_one_off_uses_selected_first_payday_then_stays_fixed(self):
         p = self.page
@@ -521,8 +659,7 @@ class ControlRoom(unittest.TestCase):
         p = self.page
         p.click('[data-tab=bills]')
         self.create_transfer_task()
-        card = p.locator('.bill').filter(has_text='Streaming subscription')
-        card.get_by_text('Edit', exact=True).click()
+        self.bill_menu('Streaming subscription').get_by_text('Edit bill', exact=True).click()
         p.fill('#e_title', 'My subscription')
         p.click('#shForm [type=submit]')
         self.assertIn('4.16', p.inner_text('#weeklyTotal'))
@@ -552,7 +689,7 @@ class ControlRoom(unittest.TestCase):
             p.click('#shForm [type=submit]')
         self.assertIn('Fully funded', p.inner_text('.fund'))
         self.assertIn('0.00', p.inner_text('#weeklyTotal'))
-        self.assertEqual(p.locator('.schedule').count(), 0)
+        self.assertEqual(self.bill_menu().locator('.schedule').count(), 0)
         self.assertFalse(self.state()['items'][0]['paid'])
 
     def test_preview_backup_keeps_transfers_habits_and_unrelated_tasks(self):
@@ -585,7 +722,7 @@ class ControlRoom(unittest.TestCase):
         p.click('#clearEx')
         self.add_bill()
         self.create_transfer_task()
-        self.assertEqual(p.evaluate('document.activeElement.textContent'), 'Edit task')
+        self.assertTrue(p.evaluate("document.activeElement.matches('.bill-more')"))
         p.get_by_text('Log transfer', exact=True).click()
         self.assertEqual(p.evaluate('document.activeElement.id'), 'transferAmount')
         p.keyboard.press('Shift+Tab')
@@ -596,7 +733,7 @@ class ControlRoom(unittest.TestCase):
         self.assertEqual(p.evaluate('document.activeElement.textContent'), 'Log transfer')
         p.keyboard.press('Enter')
         p.click('#shForm [type=submit]')
-        self.assertEqual(p.evaluate('document.activeElement.textContent'), 'Undo transfer')
+        self.assertTrue(p.evaluate("document.activeElement.matches('.bill-more')"))
         self.assertFalse(p.evaluate("document.querySelector('.app').inert"))
 
     def test_single_main_landmark_and_labelled_tabpanels(self):
