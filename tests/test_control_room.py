@@ -419,6 +419,22 @@ class ControlRoom(unittest.TestCase):
             p.fill('#e_due', date)
         p.click('#shForm [type=submit]')
 
+    def test_bill_countdown_uses_calendar_days_and_rolls_over(self):
+        p = self.page
+        p.click('#clearEx')
+        self.add_bill('45', '2026-07-04', 'month', 'Power')
+        for day, label in [(1, 'Due 4 Jul (3 days left)'), (2, 'Due 4 Jul (2 days left)'),
+                           (3, 'Due tomorrow'), (4, 'Due today'),
+                           (5, '1 day overdue'), (6, '2 days overdue')]:
+            p.clock.set_fixed_time(f'2026-07-{day:02}T00:00:00Z')
+            p.reload()
+            self.assertEqual(p.inner_text('#taskList .mini .due'), label)
+            p.click('[data-tab=bills]')
+            self.assertEqual(p.inner_text('.bill .due'), label)
+        self.bill_menu().get_by_text('Mark paid', exact=True).click()
+        self.assertEqual(p.inner_text('.bill .due'), 'Due 4 Aug (29 days left)')
+        self.assertEqual(p.locator('.bill .warn').count(), 0)
+
     def test_bill_urgency_menu_and_navigation(self):
         p = self.page
         p.click('#clearEx')
